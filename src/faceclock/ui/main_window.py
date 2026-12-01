@@ -272,6 +272,11 @@ class MainWindow(QMainWindow):
         prev_title.setStyleSheet(
             "font-size: 10px; font-weight: 700; color: #c2c6d6; border: none; background: transparent;"
         )
+        self.ollama_badge = QLabel("● Ollama: Off")
+        self.ollama_badge.setStyleSheet(
+            "font-size: 9px; font-weight: 700; color: #8c909f; background-color: #282a2e;"
+            "border-radius: 6px; padding: 2px 7px;"
+        )
         inf_badge = QLabel("ON-DEVICE INFERENCE")
         inf_badge.setStyleSheet(
             "font-size: 9px; font-weight: 700; color: #4edea3; background-color: #003824;"
@@ -279,6 +284,7 @@ class MainWindow(QMainWindow):
         )
         prev_hdr.addWidget(prev_title)
         prev_hdr.addStretch()
+        prev_hdr.addWidget(self.ollama_badge)
         prev_hdr.addWidget(inf_badge)
         prev_lay.addLayout(prev_hdr)
 
@@ -392,6 +398,7 @@ class MainWindow(QMainWindow):
         self.controller.sessions_changed.connect(self._on_sessions_changed)
         self.controller.pomodoro_alert.connect(self._show_tray_alert)
         self.controller.distraction_nudge.connect(self._show_tray_alert)
+        self.controller.ollama_status_changed.connect(self._on_ollama_status)
         self.mini_window.expand_requested.connect(self._switch_to_main)
         self.mini_window.pause_resume_requested.connect(self._on_pause_resume)
         self.mini_window.stop_requested.connect(self.controller.stop_and_save)
@@ -599,7 +606,23 @@ class MainWindow(QMainWindow):
         self.pause_btn.setEnabled(not is_idle)
         self.pause_btn.setText("Resume" if snap.state == StudyState.PAUSED_MANUAL else "Pause")
 
+        self._on_ollama_status(snap.ollama_status)
         self.mini_window.update_snapshot(snap)
+
+    def _on_ollama_status(self, status: str) -> None:
+        if status.startswith("Connected"):
+            bg, fg = "#003824", "#4edea3"
+        elif status.startswith("Starting"):
+            bg, fg = "#3b2800", "#f59e0b"
+        elif status == "Offline":
+            bg, fg = "#690005", "#ffb4ab"
+        else:
+            bg, fg = "#282a2e", "#8c909f"
+        self.ollama_badge.setText(f"● Ollama: {status}")
+        self.ollama_badge.setStyleSheet(
+            f"font-size: 9px; font-weight: 700; color: {fg}; background-color: {bg};"
+            "border-radius: 6px; padding: 2px 7px;"
+        )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if getattr(self, "_hotkey_registered", False):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -17,7 +18,11 @@ from faceclock.config import AppConfig
 from faceclock.core.state_machine import StudyState, StudyStateMachine
 from faceclock.detectors.app_blocker import find_blocked_reason
 from faceclock.detectors.presence import DEFAULT_MODEL_PATH, FacePresenceDetector
-from faceclock.detectors.vlm_checker import check_frame_with_ollama
+from faceclock.detectors.vlm_checker import (
+    check_frame_with_ollama,
+    is_ollama_running,
+    start_ollama_server,
+)
 from faceclock.storage.database import (
     SessionDatabase,
     StudySessionRecord,
@@ -51,6 +56,7 @@ class UIStateSnapshot:
     pomodoro_enabled: bool
     pomodoro_is_break: bool
     pomodoro_remaining_seconds: float
+    ollama_status: str = "Off"
 
 
 class PresenceWorker(QThread):
@@ -232,6 +238,7 @@ class StudyController(QObject):
     calibration_updated = Signal(object, object, object)
     pomodoro_alert = Signal(str)
     distraction_nudge = Signal(str)
+    ollama_status_changed = Signal(str)
 
     def __init__(
         self,
@@ -269,10 +276,22 @@ class StudyController(QObject):
 
         self._presence_worker: PresenceWorker | None = None
         self._blocker_worker: AppBlockerWorker | None = None
+        self._ollama_proc: subprocess.Popen[bytes] | None = None
+        self._ollama_status: str = (
+            "Starting..." if self.config.enable_vlm_check else "Off"
+        )
 
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
         self._tick_timer.timeout.connect(self._on_tick)
+
+        self._ollama_poll_timer = QTimer(self)
+        self._ollama_poll_timer.setInterval(5000)
+        self._ollama_poll_timer.timeout.connect(self._refresh_ollama_status_async)
+        self._ollama_poll_timer.start()
+
+        if self.config.enable_vlm_check:
+            self._ensure_ollama_async()
 
         if self.config.auto_start_when_seated:
             self._start_standby_presence()
@@ -370,6 +389,11 @@ class StudyController(QObject):
             return_confirm_seconds=new_config.return_confirm_seconds,
         )
         self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
+        if new_config.enable_vlm_check:
+            self._ollama_status = "Starting..."
+            self._ensure_ollama_async()
+        else:
+            self._ollama_status = "Off"
         if self.machine.state != StudyState.IDLE:
             self._stop_workers()
             self._ensure_workers_running()
@@ -386,12 +410,57 @@ class StudyController(QObject):
         return self.db.get_recent_snapshots(limit=40)
 
     def shutdown(self) -> None:
-        """Cleanly stop workers and close database on app exit."""
+        """Cleanly stop workers, any spawned Ollama server, and close DB on exit."""
         if self.machine.state != StudyState.IDLE:
             self.stop_and_save()
         else:
             self._stop_workers()
+        if self._ollama_proc is not None:
+            try:
+                self._ollama_proc.terminate()
+            except OSError:
+                pass
+            self._ollama_proc = None
         self.db.close()
+
+    def _ensure_ollama_async(self) -> None:
+        endpoint = self.config.vlm_endpoint
+
+        def _boot() -> None:
+            if is_ollama_running(endpoint):
+                self._set_ollama_status(f"Connected ({self.config.vlm_model})")
+                return
+            self._set_ollama_status("Starting...")
+            if self._ollama_proc is None or self._ollama_proc.poll() is not None:
+                proc = start_ollama_server(endpoint)
+                if proc is not None:
+                    self._ollama_proc = proc
+            for _ in range(10):
+                time.sleep(0.5)
+                if is_ollama_running(endpoint):
+                    self._set_ollama_status(f"Connected ({self.config.vlm_model})")
+                    return
+            self._set_ollama_status("Offline")
+
+        threading.Thread(target=_boot, daemon=True).start()
+
+    def _refresh_ollama_status_async(self) -> None:
+        if not self.config.enable_vlm_check:
+            self._set_ollama_status("Off")
+            return
+        endpoint = self.config.vlm_endpoint
+        model = self.config.vlm_model
+
+        def _check() -> None:
+            self._set_ollama_status(
+                f"Connected ({model})" if is_ollama_running(endpoint) else "Offline"
+            )
+
+        threading.Thread(target=_check, daemon=True).start()
+
+    def _set_ollama_status(self, status: str) -> None:
+        self._ollama_status = status
+        self.ollama_status_changed.emit(status)
 
     def _start_standby_presence(self) -> None:
         if self._presence_worker is None:
@@ -548,5 +617,6 @@ class StudyController(QObject):
             pomodoro_enabled=self.config.pomodoro_enabled,
             pomodoro_is_break=self._pomodoro_is_break,
             pomodoro_remaining_seconds=max(0.0, pomo_target - self._pomodoro_phase_elapsed),
+            ollama_status=self._ollama_status,
         )
         self.snapshot_changed.emit(snap)
