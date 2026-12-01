@@ -13,4 +13,5 @@ wheels/
 .pytest_cache/
 *.db
 *.zip
+release/
 faceclock_config.json

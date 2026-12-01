@@ -22,6 +22,12 @@
 
 ## Quick Start
 
+### Option 1: Portable Windows Download (GitHub Releases)
+1. Download `FaceClock-v*-win64-portable.zip` from the **Releases** tab on GitHub.
+2. Extract the ZIP anywhere on your PC and double-click `FaceClock.exe` *(optional: run `Create_Desktop_Shortcut.bat` to add a Desktop shortcut)*.
+
+### Option 2: Run from Source with `uv`
+
 1. **Install dependencies** using [`uv`](https://docs.astral.sh/uv/):
    ```powershell
    uv sync
