@@ -1,0 +1,29 @@
+[project]
+name = "faceclock"
+version = "0.1.0"
+description = "Privacy-first AI study timer with webcam presence/attention detection and app/site blocking."
+readme = "README.md"
+authors = [
+    { name = "manansheth296-tech", email = "manansheth296@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "mediapipe>=1.2.3",
+    "numpy>=2.4.6",
+    "opencv-python>=5.1.0.95",
+    "psutil>=7.2.2",
+    "pyside6>=6.12.0",
+]
+
+[project.scripts]
+faceclock = "faceclock.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pytest>=9.2.0",
+]

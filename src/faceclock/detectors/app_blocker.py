@@ -1,0 +1,97 @@
+"""Windows process and active-window distraction detector."""
+
+from __future__ import annotations
+
+import ctypes
+from collections.abc import Iterable
+
+import psutil
+
+
+def get_running_process_names() -> set[str]:
+    """Return lowercased names of currently running processes."""
+    names: set[str] = set()
+    for proc in psutil.process_iter(["name"]):
+        try:
+            name = proc.info.get("name")
+            if name:
+                names.add(name.lower())
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return names
+
+
+def _get_window_title(hwnd: int) -> str:
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    length = user32.GetWindowTextLengthW(hwnd)
+    if length <= 0:
+        return ""
+    buf = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, buf, length + 1)
+    return buf.value.strip()
+
+
+def get_foreground_window_title() -> str:
+    """Return the title of the currently focused Windows window."""
+    try:
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        hwnd = user32.GetForegroundWindow()
+        return _get_window_title(hwnd) if hwnd else ""
+    except Exception:
+        return ""
+
+
+def get_visible_window_titles() -> list[str]:
+    """Return titles of all visible top-level Windows windows."""
+    titles: list[str] = []
+    try:
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def callback(hwnd: int, _lparam: int) -> bool:
+            if user32.IsWindowVisible(hwnd):
+                title = _get_window_title(hwnd)
+                if title:
+                    titles.append(title)
+            return True
+
+        user32.EnumWindows(enum_proc(callback), 0)
+    except Exception:
+        return []
+    return titles
+
+
+def find_blocked_reason(
+    blocked_processes: Iterable[str],
+    blocked_window_keywords: Iterable[str],
+    check_all_visible_windows: bool = False,
+    *,
+    process_names: set[str] | None = None,
+    foreground_title: str | None = None,
+    visible_titles: list[str] | None = None,
+) -> str | None:
+    """Return a human-readable block reason if a blocked app or window is detected."""
+    proc_set = process_names if process_names is not None else get_running_process_names()
+    for proc in blocked_processes:
+        normalized = proc.strip().lower()
+        if normalized and normalized in proc_set:
+            return f"App: {proc.strip()}"
+
+    keywords = [kw.strip().lower() for kw in blocked_window_keywords if kw.strip()]
+    if not keywords:
+        return None
+
+    if check_all_visible_windows:
+        titles = visible_titles if visible_titles is not None else get_visible_window_titles()
+    else:
+        fg = foreground_title if foreground_title is not None else get_foreground_window_title()
+        titles = [fg] if fg else []
+
+    for title in titles:
+        lowered = title.lower()
+        for kw in keywords:
+            if kw in lowered:
+                short_title = title if len(title) <= 42 else f"{title[:39]}..."
+                return f"Window: {short_title}"
+
+    return None
