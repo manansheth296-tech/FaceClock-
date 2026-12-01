@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from faceclock.detectors.phone_detector import PhoneDetector
 from faceclock.detectors.presence import FacePresenceDetector, evaluate_head_pose
 from faceclock.detectors.vlm_checker import parse_vlm_response
 from faceclock.storage.database import SessionDatabase
@@ -47,6 +48,14 @@ def test_detector_initializes_both_models_and_analyzes_frame() -> None:
         assert res.annotated_frame is not None
     finally:
         detector.close()
+
+
+def test_phone_detector_loads_and_runs() -> None:
+    phone_det = PhoneDetector()
+    assert phone_det.available is True
+    blank = np.zeros((240, 320, 3), dtype=np.uint8)
+    res = phone_det.detect_phone(blank)
+    assert res.phone_detected is False
 
 
 def test_session_database_save_and_today_total(tmp_path: Path) -> None:

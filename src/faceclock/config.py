@@ -60,7 +60,9 @@ class AppConfig:
 
     # AI presence & attention settings
     detection_mode: str = "landmarker"  # "landmarker" or "presence_only"
-    camera_index: int = 0
+    camera_index: int = 1
+    backup_camera_index: int = 0
+    camera_connect_timeout_seconds: float = 5.0
     poll_interval_seconds: float = 0.1
     away_grace_seconds: float = 8.0
     return_confirm_seconds: float = 2.0
@@ -74,6 +76,10 @@ class AppConfig:
     max_pitch_up_degrees: float = 25.0
     min_pitch_down_degrees: float = -35.0
     min_eye_aspect_ratio: float = 0.14
+
+    # Dedicated fast YOLO phone detector
+    enable_phone_detector: bool = True
+    phone_confidence_threshold: float = 0.35
 
     # Optional local GPU VLM check (e.g. Ollama moondream on RTX 3050)
     enable_vlm_check: bool = False

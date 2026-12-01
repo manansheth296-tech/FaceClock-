@@ -230,23 +230,26 @@ class MainWindow(QMainWindow):
         )
         card_layout.addWidget(self.clock_label)
 
-        # Daily Goal Progress Bar
-        goal_row = QHBoxLayout()
+        # Daily Goal Progress Bar (full-width below label)
+        goal_col = QVBoxLayout()
+        goal_col.setSpacing(4)
         self.goal_lbl = QLabel("Daily Goal: 0% of 120m")
-        self.goal_lbl.setStyleSheet("font-size: 10px; font-weight: 600; color: #8c909f;")
+        self.goal_lbl.setStyleSheet(
+            "font-size: 10px; font-weight: 600; color: #8c909f; background: transparent; border: none;"
+        )
         self.goal_bar = QProgressBar()
         self.goal_bar.setRange(0, 100)
         self.goal_bar.setTextVisible(False)
         self.goal_bar.setFixedHeight(6)
         self.goal_bar.setStyleSheet(
             """
-            QProgressBar { background-color: #0c0e12; border: none; border-radius: 3px; }
+            QProgressBar { background-color: #282a2e; border: none; border-radius: 3px; }
             QProgressBar::chunk { background-color: #4edea3; border-radius: 3px; }
             """
         )
-        goal_row.addWidget(self.goal_lbl)
-        goal_row.addWidget(self.goal_bar, stretch=1)
-        card_layout.addLayout(goal_row)
+        goal_col.addWidget(self.goal_lbl)
+        goal_col.addWidget(self.goal_bar)
+        card_layout.addLayout(goal_col)
 
         chips_row = QHBoxLayout()
         chips_row.setSpacing(8)
@@ -268,7 +271,7 @@ class MainWindow(QMainWindow):
         prev_lay.setSpacing(6)
 
         prev_hdr = QHBoxLayout()
-        prev_title = QLabel("LIVE LANDMARK WIREFRAME")
+        prev_title = QLabel("LIVE AI CAMERA")
         prev_title.setStyleSheet(
             "font-size: 10px; font-weight: 700; color: #c2c6d6; border: none; background: transparent;"
         )
@@ -298,15 +301,15 @@ class MainWindow(QMainWindow):
         prev_lay.addWidget(self.preview_label)
 
         prev_ftr = QHBoxLayout()
-        priv_note = QLabel("Raw feed not stored • Zero cloud transmission")
-        priv_note.setStyleSheet(
+        self.priv_note_lbl = QLabel("No frames saved to disk • Zero cloud")
+        self.priv_note_lbl.setStyleSheet(
             "font-size: 10px; color: #8c909f; border: none; background: transparent;"
         )
         self.ai_label = QLabel("AI Vision: Camera idle")
         self.ai_label.setStyleSheet(
             "font-size: 10px; font-weight: 700; color: #4edea3; border: none; background: transparent;"
         )
-        prev_ftr.addWidget(priv_note)
+        prev_ftr.addWidget(self.priv_note_lbl)
         prev_ftr.addStretch()
         prev_ftr.addWidget(self.ai_label)
         prev_lay.addLayout(prev_ftr)
@@ -326,7 +329,7 @@ class MainWindow(QMainWindow):
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
-        self.stop_btn = QPushButton("Stop & Save")
+        self.stop_btn = QPushButton("Stop && Save")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.controller.stop_and_save)
 
@@ -341,7 +344,7 @@ class MainWindow(QMainWindow):
         self.preview_chk.setChecked(controller.config.show_camera_preview)
         self.preview_chk.toggled.connect(self._on_preview_toggled)
 
-        self.insights_btn = QPushButton("Insights & Photos")
+        self.insights_btn = QPushButton("Insights && Photos")
         self.insights_btn.clicked.connect(self._open_insights)
 
         self.mini_btn = QPushButton("Mini Clock")
@@ -400,7 +403,7 @@ class MainWindow(QMainWindow):
         self.controller.distraction_nudge.connect(self._show_tray_alert)
         self.controller.ollama_status_changed.connect(self._on_ollama_status)
         self.mini_window.expand_requested.connect(self._switch_to_main)
-        self.mini_window.pause_resume_requested.connect(self._on_pause_resume)
+        self.mini_window.pause_resume_requested.connect(self.controller.toggle_pause)
         self.mini_window.stop_requested.connect(self.controller.stop_and_save)
 
         self._setup_tray()
@@ -561,6 +564,11 @@ class MainWindow(QMainWindow):
         self.blocked_val_label.setText(format_duration(snap.blocked_seconds))
         self.manual_val_label.setText(format_duration(snap.manual_seconds))
         self.ai_label.setText(snap.ai_status)
+        if self.controller.config.enable_study_snapshots:
+            interval_s = int(self.controller.config.snapshot_interval_seconds)
+            self.priv_note_lbl.setText(f"Local audit snapshots every {interval_s}s • Zero cloud")
+        else:
+            self.priv_note_lbl.setText("No frames saved to disk • Zero cloud")
 
         if snap.daily_goal_seconds > 0:
             pct = min(100, int((snap.today_total_seconds / snap.daily_goal_seconds) * 100))

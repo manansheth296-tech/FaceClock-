@@ -45,7 +45,7 @@ class WeeklyBarChart(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         w, h = self.width(), self.height()
-        pad_l, pad_r, pad_t, pad_b = 42, 16, 20, 34
+        pad_l, pad_r, pad_t, pad_b = 42, 16, 20, 30
         plot_w = max(1, w - pad_l - pad_r)
         plot_h = max(1, h - pad_t - pad_b)
 
@@ -92,7 +92,7 @@ class WeeklyBarChart(QWidget):
 
             painter.setPen(text_pen)
             day_label = stat.date_str[5:]  # MM-DD
-            painter.drawText(x - 4, h - 10, bar_w + 8, 16, Qt.AlignmentFlag.AlignCenter, day_label)
+            painter.drawText(x - 6, h - 22, bar_w + 12, 18, Qt.AlignmentFlag.AlignCenter, day_label)
 
 
 class InsightsDialog(QDialog):
@@ -140,7 +140,7 @@ class InsightsDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_analytics_tab(), "Weekly Dashboard & Export")
+        tabs.addTab(self._build_analytics_tab(), "Weekly Dashboard && Export")
         tabs.addTab(self._build_snapshots_tab(), "Study Photo Audit")
         root.addWidget(tabs)
 

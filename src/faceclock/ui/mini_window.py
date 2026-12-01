@@ -193,12 +193,12 @@ class MiniClockWindow(QWidget):
 
         is_idle = snap.state == StudyState.IDLE
         self.end_btn.setEnabled(not is_idle)
-        if snap.state == StudyState.PAUSED_MANUAL:
+        if is_idle:
+            self.pause_btn.setText("Start")
+            self.pause_btn.setEnabled(True)
+        elif snap.state == StudyState.PAUSED_MANUAL:
             self.pause_btn.setText("Resume")
             self.pause_btn.setEnabled(True)
-        elif is_idle:
-            self.pause_btn.setText("Pause")
-            self.pause_btn.setEnabled(False)
         else:
             self.pause_btn.setText("Pause")
             self.pause_btn.setEnabled(True)

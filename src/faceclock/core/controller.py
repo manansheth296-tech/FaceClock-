@@ -17,6 +17,7 @@ from PySide6.QtGui import QImage
 from faceclock.config import AppConfig
 from faceclock.core.state_machine import StudyState, StudyStateMachine
 from faceclock.detectors.app_blocker import find_blocked_reason
+from faceclock.detectors.phone_detector import DEFAULT_YOLO_PATH, PhoneDetector
 from faceclock.detectors.presence import DEFAULT_MODEL_PATH, FacePresenceDetector
 from faceclock.detectors.vlm_checker import (
     check_frame_with_ollama,
@@ -89,8 +90,38 @@ class PresenceWorker(QThread):
         self._running = False
         self.wait(2500)
 
+    def _open_camera(self, index: int) -> cv2.VideoCapture | None:
+        for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
+            cap = cv2.VideoCapture(index, backend)
+            if cap.isOpened():
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                return cap
+            cap.release()
+        return None
+
+    def _connect_with_timeout(
+        self, index: int, timeout_seconds: float
+    ) -> tuple[cv2.VideoCapture | None, np.ndarray | None]:
+        deadline = time.monotonic() + max(1.0, timeout_seconds)
+        cap: cv2.VideoCapture | None = None
+        while self._running and time.monotonic() < deadline:
+            if cap is None:
+                cap = self._open_camera(index)
+            if cap is not None:
+                ok, frame = cap.read()
+                if ok and frame is not None and frame.size > 0:
+                    return cap, frame
+            time.sleep(0.2)
+        if cap is not None:
+            cap.release()
+        return None, None
+
     def run(self) -> None:
         detector: FacePresenceDetector | None = None
+        phone_detector: PhoneDetector | None = None
         cap: cv2.VideoCapture | None = None
         try:
             detector = FacePresenceDetector(
@@ -101,29 +132,76 @@ class PresenceWorker(QThread):
                 min_pitch_down_degrees=self._config.min_pitch_down_degrees,
                 min_eye_aspect_ratio=self._config.min_eye_aspect_ratio,
             )
-            cap = cv2.VideoCapture(self._config.camera_index, cv2.CAP_DSHOW)
-            if not cap.isOpened():
-                cap = cv2.VideoCapture(self._config.camera_index)
+            if self._config.enable_phone_detector:
+                phone_detector = PhoneDetector(
+                    model_path=DEFAULT_YOLO_PATH,
+                    conf_threshold=self._config.phone_confidence_threshold,
+                )
 
-            if not cap.isOpened():
+            primary_idx = self._config.camera_index
+            backup_idx = self._config.backup_camera_index
+            timeout_s = max(1.0, self._config.camera_connect_timeout_seconds)
+
+            self.presence_updated.emit(False, f"Connecting camera {primary_idx}...", None)
+            cap, first_frame = self._connect_with_timeout(primary_idx, timeout_s)
+            using_backup = False
+
+            if cap is None and backup_idx != primary_idx:
+                self.presence_updated.emit(
+                    False,
+                    f"Camera {primary_idx} timed out — switching to backup {backup_idx}...",
+                    None,
+                )
+                cap, first_frame = self._connect_with_timeout(backup_idx, timeout_s)
+                using_backup = cap is not None
+
+            if cap is None:
                 self.presence_updated.emit(False, "Camera unavailable", None)
                 return
-
-            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
             frame_idx = 0
             last_is_studying = True
             last_reason = "Starting..."
+            last_phone_box: tuple[int, int, int, int] | None = None
+            last_phone_conf = 0.0
+            pending_frame = first_frame
+            failed_since: float | None = None
 
             while self._running:
-                ok, frame = cap.read()
-                if not ok:
-                    self.presence_updated.emit(False, "Camera read failed", None)
-                    time.sleep(0.05)
+                if pending_frame is not None:
+                    ok, frame = True, pending_frame
+                    pending_frame = None
+                else:
+                    ok, frame = cap.read()
+
+                if not ok or frame is None or frame.size == 0:
+                    now_t = time.monotonic()
+                    if failed_since is None:
+                        failed_since = now_t
+                    if (
+                        not using_backup
+                        and backup_idx != primary_idx
+                        and now_t - failed_since >= timeout_s
+                    ):
+                        cap.release()
+                        self.presence_updated.emit(
+                            False,
+                            f"Camera {primary_idx} disconnected — switching to backup {backup_idx}...",
+                            None,
+                        )
+                        cap, pending_frame = self._connect_with_timeout(backup_idx, timeout_s)
+                        if cap is None:
+                            self.presence_updated.emit(False, "Backup camera unavailable", None)
+                            return
+                        using_backup = True
+                        failed_since = None
+                        continue
+
+                    self.presence_updated.emit(False, "Camera reconnecting...", None)
+                    time.sleep(0.15)
                     continue
+
+                failed_since = None
 
                 frame = cv2.flip(frame, 1)
                 with self._frame_lock:
@@ -141,10 +219,22 @@ class PresenceWorker(QThread):
                     last_reason = result.reason
                     self.calibration_updated.emit(result.yaw, result.pitch, result.ear)
 
+                    # Fast YOLOv8n phone check every ~0.5s (every 6th frame)
+                    if phone_detector is not None and phone_detector.available and frame_idx % 6 == 1:
+                        p_res = phone_detector.detect_phone(frame)
+                        last_phone_box = p_res.box if p_res.phone_detected else None
+                        last_phone_conf = p_res.confidence
+
+                    if last_phone_box is not None:
+                        last_is_studying = False
+                        last_reason = f"Phone detected ({last_phone_conf:.0%})"
+                    elif using_backup:
+                        last_reason = f"{last_reason} [Backup Cam]"
+
                     if (
                         self._config.enable_vlm_check
                         and result.face_detected
-                        and result.is_studying
+                        and last_is_studying
                     ):
                         self._maybe_trigger_vlm(frame)
                         with self._vlm_lock:
@@ -159,6 +249,18 @@ class PresenceWorker(QThread):
                         if result.annotated_frame is not None
                         else frame
                     )
+                    if self._show_preview and last_phone_box is not None:
+                        px, py, pw, ph = last_phone_box
+                        cv2.rectangle(display_bgr, (px, py), (px + pw, py + ph), (171, 180, 255), 2)
+                        cv2.putText(
+                            display_bgr,
+                            f"Phone {last_phone_conf:.0%}",
+                            (px, max(16, py - 6)),
+                            cv2.FONT_HERSHEY_SIMPLEX,
+                            0.55,
+                            (171, 180, 255),
+                            2,
+                        )
                 else:
                     display_bgr = frame
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -15,8 +16,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -30,12 +31,12 @@ from faceclock.config import (
 
 
 class SettingsDialog(QDialog):
-    """Modal dialog for AI models, calibration, Pomodoro, snapshots, and blocklists."""
+    """Tabbed modal dialog for AI models, calibration, Pomodoro, snapshots, and blocklists."""
 
     def __init__(self, config: AppConfig, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("FaceClock Settings")
-        self.resize(520, 680)
+        self.resize(520, 620)
         self._base_config = config
         self.setStyleSheet(
             """
@@ -44,8 +45,26 @@ class SettingsDialog(QDialog):
                 color: #e2e2e8;
                 font-family: 'Segoe UI', sans-serif;
             }
-            QFrame#panel {
+            QTabWidget::pane {
                 background-color: #1a1c20;
+                border: 1px solid #282a2e;
+                border-radius: 10px;
+            }
+            QTabBar::tab {
+                background-color: #1a1c20;
+                color: #8c909f;
+                padding: 8px 16px;
+                border-top-left-radius: 8px;
+                border-top-right-radius: 8px;
+                margin-right: 4px;
+                font-weight: 600;
+            }
+            QTabBar::tab:selected {
+                background-color: #282a2e;
+                color: #4edea3;
+            }
+            QFrame#panel {
+                background-color: #0c0e12;
                 border: 1px solid #282a2e;
                 border-radius: 10px;
             }
@@ -54,9 +73,10 @@ class SettingsDialog(QDialog):
                 font-size: 11px;
                 font-weight: 700;
                 letter-spacing: 0.6px;
+                background: transparent;
             }
-            QLabel#muted { color: #8c909f; font-size: 11px; }
-            QCheckBox { color: #c2c6d6; font-size: 12px; font-weight: 600; }
+            QLabel#muted { color: #8c909f; font-size: 11px; background: transparent; }
+            QCheckBox { color: #c2c6d6; font-size: 12px; font-weight: 600; background: transparent; }
             QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {
                 background-color: #0c0e12;
                 color: #e2e2e8;
@@ -89,22 +109,40 @@ class SettingsDialog(QDialog):
         outer.setContentsMargins(16, 14, 16, 14)
         outer.setSpacing(10)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-        body = QWidget()
-        root = QVBoxLayout(body)
-        root.setContentsMargins(4, 4, 8, 4)
-        root.setSpacing(11)
-
         title = QLabel("Settings & Detection Preferences")
         title.setStyleSheet("font-size: 17px; font-weight: 700; color: #e2e2e8;")
         sub = QLabel("Configure AI vision, calibration, Pomodoro, photo audit, and blocklists")
         sub.setObjectName("muted")
-        root.addWidget(title)
-        root.addWidget(sub)
+        outer.addWidget(title)
+        outer.addWidget(sub)
 
-        # AI Vision Section
+        tabs = QTabWidget()
+        tabs.addTab(self._build_ai_goals_tab(config), "AI && Goals")
+        tabs.addTab(self._build_blocking_tab(config), "Blocking && Profiles")
+        outer.addWidget(tabs, stretch=1)
+
+        btn_row = QHBoxLayout()
+        reset_btn = QPushButton("Reset Defaults")
+        reset_btn.clicked.connect(self._reset_defaults)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = QPushButton("Save Changes")
+        save_btn.setObjectName("saveBtn")
+        save_btn.clicked.connect(self.accept)
+
+        btn_row.addWidget(reset_btn)
+        btn_row.addStretch()
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        outer.addLayout(btn_row)
+
+    def _build_ai_goals_tab(self, config: AppConfig) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(page)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
+
         sec1 = QLabel("01. AI VISION & CALIBRATION")
         sec1.setObjectName("sectionHdr")
         root.addWidget(sec1)
@@ -117,18 +155,41 @@ class SettingsDialog(QDialog):
 
         self.calib_label = QLabel("Live Calibration: Start camera to inspect Yaw / Pitch / Eye")
         self.calib_label.setStyleSheet(
-            "background-color: #1a1c20; border: 1px solid #282a2e; border-radius: 8px;"
+            "background-color: #0c0e12; border: 1px solid #282a2e; border-radius: 8px;"
             "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
             "font-size: 11px; color: #4edea3;"
         )
         root.addWidget(self.calib_label)
 
+        cam_row = QHBoxLayout()
+        cam_row.setSpacing(8)
+        cam_lbl = QLabel("Primary Camera:")
+        cam_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        self.camera_combo = QComboBox()
+        refresh_cam_btn = QPushButton("Refresh")
+        refresh_cam_btn.setFixedWidth(74)
+        refresh_cam_btn.clicked.connect(self._refresh_cameras)
+        cam_row.addWidget(cam_lbl)
+        cam_row.addWidget(self.camera_combo, stretch=1)
+        cam_row.addWidget(refresh_cam_btn)
+        root.addLayout(cam_row)
+
+        backup_row = QHBoxLayout()
+        backup_row.setSpacing(8)
+        backup_lbl = QLabel("Backup (5s fallback):")
+        backup_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        self.backup_camera_combo = QComboBox()
+        backup_row.addWidget(backup_lbl)
+        backup_row.addWidget(self.backup_camera_combo, stretch=1)
+        root.addLayout(backup_row)
+
+        self._populate_cameras(
+            primary_index=config.camera_index,
+            backup_index=config.backup_camera_index,
+        )
+
         timing_row = QHBoxLayout()
         timing_row.setSpacing(8)
-        cam_card, self.camera_spin = self._make_spin_card("Camera Index", is_float=False)
-        self.camera_spin.setRange(0, 10)
-        self.camera_spin.setValue(config.camera_index)
-
         away_card, self.away_spin = self._make_spin_card("Away Grace", is_float=True)
         self.away_spin.setRange(1.0, 120.0)
         self.away_spin.setSuffix(" s")
@@ -139,7 +200,6 @@ class SettingsDialog(QDialog):
         self.return_spin.setSuffix(" s")
         self.return_spin.setValue(config.return_confirm_seconds)
 
-        timing_row.addWidget(cam_card)
         timing_row.addWidget(away_card)
         timing_row.addWidget(ret_card)
         root.addLayout(timing_row)
@@ -148,18 +208,23 @@ class SettingsDialog(QDialog):
         self.auto_start_chk.setChecked(config.auto_start_when_seated)
         root.addWidget(self.auto_start_chk)
 
+        self.phone_chk = QCheckBox("Detect smartphone in hand (YOLOv8n ONNX)")
+        self.phone_chk.setChecked(config.enable_phone_detector)
+        root.addWidget(self.phone_chk)
+
         vlm_row = QHBoxLayout()
         self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
         self.vlm_chk.setChecked(config.enable_vlm_check)
         self.vlm_model_edit = QLineEdit(config.vlm_model)
         self.vlm_model_edit.setFixedWidth(130)
+        model_lbl = QLabel("Model:")
+        model_lbl.setStyleSheet("background: transparent;")
         vlm_row.addWidget(self.vlm_chk)
         vlm_row.addStretch()
-        vlm_row.addWidget(QLabel("Model:"))
+        vlm_row.addWidget(model_lbl)
         vlm_row.addWidget(self.vlm_model_edit)
         root.addLayout(vlm_row)
 
-        # Study Goals, Pomodoro & Photo Audit
         sec_focus = QLabel("02. GOALS, POMODORO & STUDY PHOTO AUDIT")
         sec_focus.setObjectName("sectionHdr")
         root.addWidget(sec_focus)
@@ -197,24 +262,37 @@ class SettingsDialog(QDialog):
         self.snap_interval_spin.setRange(10, 600)
         self.snap_interval_spin.setSuffix(" s")
         self.snap_interval_spin.setValue(int(config.snapshot_interval_seconds))
+        every_lbl = QLabel("Every:")
+        every_lbl.setStyleSheet("background: transparent;")
         snap_row.addWidget(self.snap_chk)
         snap_row.addStretch()
-        snap_row.addWidget(QLabel("Every:"))
+        snap_row.addWidget(every_lbl)
         snap_row.addWidget(self.snap_interval_spin)
         root.addLayout(snap_row)
+        root.addStretch()
 
-        # Distraction Blocking Section
+        return page
+
+    def _build_blocking_tab(self, config: AppConfig) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(page)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(12)
+
         sec2 = QLabel("03. FOCUS PROFILES & DISTRACTION BLOCKING")
         sec2.setObjectName("sectionHdr")
         root.addWidget(sec2)
 
         prof_row = QHBoxLayout()
-        prof_row.addWidget(QLabel("Focus Profile:"))
+        prof_lbl = QLabel("Focus Profile:")
+        prof_lbl.setStyleSheet("background: transparent;")
         self.profile_combo = QComboBox()
         for name in (*FOCUS_PROFILES.keys(), "Custom"):
             self.profile_combo.addItem(name)
         self.profile_combo.setCurrentText(config.active_profile)
         self.profile_combo.currentTextChanged.connect(self._on_profile_selected)
+        prof_row.addWidget(prof_lbl)
         prof_row.addWidget(self.profile_combo, stretch=1)
         root.addLayout(prof_row)
 
@@ -227,41 +305,23 @@ class SettingsDialog(QDialog):
 
         proc_col = QVBoxLayout()
         proc_lbl = QLabel(f"Blocked Executables ({len(config.blocked_processes)})")
-        proc_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6;")
+        proc_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6; background: transparent;")
         self.proc_edit = QPlainTextEdit("\n".join(config.blocked_processes))
-        self.proc_edit.setFixedHeight(110)
         proc_col.addWidget(proc_lbl)
         proc_col.addWidget(self.proc_edit)
 
         kw_col = QVBoxLayout()
         kw_lbl = QLabel(f"Blocked Sites / Keywords ({len(config.blocked_window_keywords)})")
-        kw_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6;")
+        kw_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6; background: transparent;")
         self.kw_edit = QPlainTextEdit("\n".join(config.blocked_window_keywords))
-        self.kw_edit.setFixedHeight(110)
         kw_col.addWidget(kw_lbl)
         kw_col.addWidget(self.kw_edit)
 
         lists_row.addLayout(proc_col)
         lists_row.addLayout(kw_col)
-        root.addLayout(lists_row)
+        root.addLayout(lists_row, stretch=1)
 
-        scroll.setWidget(body)
-        outer.addWidget(scroll)
-
-        btn_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset Defaults")
-        reset_btn.clicked.connect(self._reset_defaults)
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Save Changes")
-        save_btn.setObjectName("saveBtn")
-        save_btn.clicked.connect(self.accept)
-
-        btn_row.addWidget(reset_btn)
-        btn_row.addStretch()
-        btn_row.addWidget(cancel_btn)
-        btn_row.addWidget(save_btn)
-        outer.addLayout(btn_row)
+        return page
 
     def update_calibration(self, yaw: object, pitch: object, ear: object) -> None:
         if yaw is None or pitch is None:
@@ -271,6 +331,29 @@ class SettingsDialog(QDialog):
         self.calib_label.setText(
             f"Live Calibration: Yaw {yaw:+.1f}°  |  Pitch {pitch:+.1f}°  |  Eye {ear_txt}"
         )
+
+    def _refresh_cameras(self) -> None:
+        self._populate_cameras(
+            primary_index=int(self.camera_combo.currentData() or 0),
+            backup_index=int(self.backup_camera_combo.currentData() or 0),
+        )
+
+    def _populate_cameras(self, primary_index: int = 1, backup_index: int = 0) -> None:
+        devices = QMediaDevices.videoInputs()
+        items = (
+            [(idx, f"{idx}: {dev.description()}") for idx, dev in enumerate(devices)]
+            if devices
+            else [(idx, f"{idx}: Camera {idx}") for idx in range(4)]
+        )
+        for combo, target_idx in (
+            (self.camera_combo, primary_index),
+            (self.backup_camera_combo, backup_index),
+        ):
+            combo.clear()
+            for idx, label in items:
+                combo.addItem(label, idx)
+            pos = combo.findData(target_idx)
+            combo.setCurrentIndex(pos if pos >= 0 else 0)
 
     def _on_profile_selected(self, name: str) -> None:
         profile = FOCUS_PROFILES.get(name)
@@ -285,7 +368,9 @@ class SettingsDialog(QDialog):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(4)
         lbl = QLabel(title)
-        lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6; border: none;")
+        lbl.setStyleSheet(
+            "font-size: 11px; font-weight: 700; color: #c2c6d6; border: none; background: transparent;"
+        )
         spin = QDoubleSpinBox() if is_float else QSpinBox()
         lay.addWidget(lbl)
         lay.addWidget(spin)
@@ -293,10 +378,11 @@ class SettingsDialog(QDialog):
 
     def _reset_defaults(self) -> None:
         self.mode_combo.setCurrentIndex(0)
-        self.camera_spin.setValue(0)
+        self._populate_cameras(primary_index=1, backup_index=0)
         self.away_spin.setValue(8.0)
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
+        self.phone_chk.setChecked(True)
         self.all_windows_chk.setChecked(False)
         self.vlm_chk.setChecked(False)
         self.vlm_model_edit.setText("moondream")
@@ -325,10 +411,12 @@ class SettingsDialog(QDialog):
         return replace(
             self._base_config,
             detection_mode=str(self.mode_combo.currentData()),
-            camera_index=self.camera_spin.value(),
+            camera_index=int(self.camera_combo.currentData() or 0),
+            backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
             away_grace_seconds=self.away_spin.value(),
             return_confirm_seconds=self.return_spin.value(),
             auto_start_when_seated=self.auto_start_chk.isChecked(),
+            enable_phone_detector=self.phone_chk.isChecked(),
             check_all_visible_windows=self.all_windows_chk.isChecked(),
             enable_vlm_check=self.vlm_chk.isChecked(),
             vlm_model=self.vlm_model_edit.text().strip() or "moondream",
