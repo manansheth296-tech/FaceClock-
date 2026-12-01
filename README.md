@@ -14,9 +14,11 @@
 - **App, Game & Website Distraction Blocking**:
   - Pauses automatically when blocked processes (e.g., `steam.exe`, `valorant.exe`, `discord.exe`, `epicgameslauncher.exe`) are running.
   - Pauses automatically when distracting sites or windows (e.g., **YouTube**, **Instagram**, **Discord**, **Twitch**, **TikTok**, **Reddit**, **Netflix**, **Steam**) are active in your browser or desktop.
-- **Mini Floating Clock & Session History**:
-  - Toggleable always-on-top **Mini Clock** widget.
-  - Saves completed sessions and daily totals to a local SQLite database (`faceclock_sessions.db`).
+- **Mini Floating Clock, Tray & Insights**:
+  - Draggable always-on-top **Mini Clock** widget, Windows System Tray icon, and global `Ctrl+Alt+F` Pause/Resume hotkey.
+  - **Daily Goal & Streak Tracker**, **Subject Tags**, and optional **Pomodoro** work/break alerts.
+  - **Weekly Dashboard & CSV/Markdown Export** + **Study Photo Audit** timeline (periodic local snapshots labeled with `Studying`, `Away`, or `Blocked` so you can review your focus).
+  - **Focus Profiles** (*Deep Study* vs. *Coding*) and **Live Calibration** readout in Settings.
 
 ## Quick Start
 

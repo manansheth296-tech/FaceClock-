@@ -1,13 +1,15 @@
-"""Qt controller coordinating webcam AI detection, app blocking, timer, and database."""
+"""Qt controller coordinating webcam AI, snapshots, Pomodoro, blocking, and DB."""
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import cv2
+import numpy as np
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from PySide6.QtGui import QImage
 
@@ -15,7 +17,12 @@ from faceclock.config import AppConfig
 from faceclock.core.state_machine import StudyState, StudyStateMachine
 from faceclock.detectors.app_blocker import find_blocked_reason
 from faceclock.detectors.presence import DEFAULT_MODEL_PATH, FacePresenceDetector
-from faceclock.storage.database import SessionDatabase, StudySessionRecord
+from faceclock.detectors.vlm_checker import check_frame_with_ollama
+from faceclock.storage.database import (
+    SessionDatabase,
+    StudySessionRecord,
+    StudySnapshotRecord,
+)
 
 
 def format_duration(seconds: float) -> str:
@@ -36,67 +43,158 @@ class UIStateSnapshot:
     blocked_seconds: float
     manual_seconds: float
     today_total_seconds: float
+    daily_goal_seconds: float
+    streak_days: int
     ai_status: str
     blocked_reason: str | None
+    subject: str
+    pomodoro_enabled: bool
+    pomodoro_is_break: bool
+    pomodoro_remaining_seconds: float
 
 
 class PresenceWorker(QThread):
-    """Background thread running local webcam capture + MediaPipe Face Landmarker."""
+    """Background thread running local webcam capture + MediaPipe/YuNet + optional VLM."""
 
     presence_updated = Signal(bool, str, object)
+    calibration_updated = Signal(object, object, object)
+    frame_captured = Signal(object)
 
     def __init__(self, config: AppConfig, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._config = config
         self._running = True
         self._show_preview = config.show_camera_preview
+        self._vlm_lock = threading.Lock()
+        self._vlm_in_flight = False
+        self._vlm_last_check = 0.0
+        self._vlm_override: tuple[bool, str] | None = None
+        self._latest_frame: np.ndarray | None = None
+        self._frame_lock = threading.Lock()
 
     def set_show_preview(self, enabled: bool) -> None:
         self._show_preview = enabled
+
+    def get_latest_frame(self) -> np.ndarray | None:
+        with self._frame_lock:
+            return None if self._latest_frame is None else self._latest_frame.copy()
 
     def stop_worker(self) -> None:
         self._running = False
         self.wait(2500)
 
     def run(self) -> None:
-        detector = FacePresenceDetector(
-            model_path=DEFAULT_MODEL_PATH,
-            detection_mode=self._config.detection_mode,
-            max_yaw_degrees=self._config.max_yaw_degrees,
-            max_pitch_up_degrees=self._config.max_pitch_up_degrees,
-            min_pitch_down_degrees=self._config.min_pitch_down_degrees,
-        )
-        cap = cv2.VideoCapture(self._config.camera_index, cv2.CAP_DSHOW)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(self._config.camera_index)
-
-        if not cap.isOpened():
-            self.presence_updated.emit(False, "Camera unavailable", None)
-            detector.close()
-            return
-
+        detector: FacePresenceDetector | None = None
+        cap: cv2.VideoCapture | None = None
         try:
+            detector = FacePresenceDetector(
+                model_path=DEFAULT_MODEL_PATH,
+                detection_mode=self._config.detection_mode,
+                max_yaw_degrees=self._config.max_yaw_degrees,
+                max_pitch_up_degrees=self._config.max_pitch_up_degrees,
+                min_pitch_down_degrees=self._config.min_pitch_down_degrees,
+                min_eye_aspect_ratio=self._config.min_eye_aspect_ratio,
+            )
+            cap = cv2.VideoCapture(self._config.camera_index, cv2.CAP_DSHOW)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(self._config.camera_index)
+
+            if not cap.isOpened():
+                self.presence_updated.emit(False, "Camera unavailable", None)
+                return
+
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+
+            frame_idx = 0
+            last_is_studying = True
+            last_reason = "Starting..."
+
             while self._running:
                 ok, frame = cap.read()
                 if not ok:
                     self.presence_updated.emit(False, "Camera read failed", None)
-                    time.sleep(self._config.poll_interval_seconds)
+                    time.sleep(0.05)
                     continue
 
                 frame = cv2.flip(frame, 1)
-                result = detector.analyze_frame(frame, annotate=self._show_preview)
+                with self._frame_lock:
+                    self._latest_frame = frame
+                frame_idx += 1
+
+                if frame_idx % 2 == 1:
+                    ts_ms = int(time.monotonic() * 1000)
+                    result = detector.analyze_frame(
+                        frame,
+                        annotate=self._show_preview,
+                        timestamp_ms=ts_ms,
+                    )
+                    last_is_studying = result.is_studying
+                    last_reason = result.reason
+                    self.calibration_updated.emit(result.yaw, result.pitch, result.ear)
+
+                    if (
+                        self._config.enable_vlm_check
+                        and result.face_detected
+                        and result.is_studying
+                    ):
+                        self._maybe_trigger_vlm(frame)
+                        with self._vlm_lock:
+                            if self._vlm_override is not None:
+                                v_ok, v_reason = self._vlm_override
+                                if not v_ok:
+                                    last_is_studying = False
+                                last_reason = v_reason
+
+                    display_bgr = (
+                        result.annotated_frame
+                        if result.annotated_frame is not None
+                        else frame
+                    )
+                else:
+                    display_bgr = frame
 
                 q_image = None
-                if self._show_preview and result.annotated_frame is not None:
-                    rgb = cv2.cvtColor(result.annotated_frame, cv2.COLOR_BGR2RGB)
+                if self._show_preview:
+                    rgb = cv2.cvtColor(display_bgr, cv2.COLOR_BGR2RGB)
                     h, w, ch = rgb.shape
                     q_image = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
 
-                self.presence_updated.emit(result.is_studying, result.reason, q_image)
-                time.sleep(max(0.1, self._config.poll_interval_seconds))
+                self.presence_updated.emit(last_is_studying, last_reason, q_image)
+                time.sleep(0.04)
+        except Exception as exc:
+            self.presence_updated.emit(False, f"Camera error: {exc}", None)
         finally:
-            cap.release()
-            detector.close()
+            if cap is not None:
+                cap.release()
+            if detector is not None:
+                detector.close()
+
+    def _maybe_trigger_vlm(self, frame_bgr: np.ndarray) -> None:
+        now = time.monotonic()
+        with self._vlm_lock:
+            if self._vlm_in_flight:
+                return
+            if now - self._vlm_last_check < self._config.vlm_interval_seconds:
+                return
+            self._vlm_in_flight = True
+            self._vlm_last_check = now
+
+        frame_copy = frame_bgr.copy()
+
+        def _worker() -> None:
+            res = check_frame_with_ollama(
+                frame_copy,
+                model=self._config.vlm_model,
+                endpoint=self._config.vlm_endpoint,
+            )
+            with self._vlm_lock:
+                self._vlm_override = res
+                self._vlm_in_flight = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
 
 class AppBlockerWorker(QThread):
@@ -125,22 +223,28 @@ class AppBlockerWorker(QThread):
 
 
 class StudyController(QObject):
-    """Coordinates detectors, state machine, persistence, and UI updates."""
+    """Coordinates detectors, state machine, snapshots, Pomodoro, and DB."""
 
     snapshot_changed = Signal(object)
     preview_frame_ready = Signal(object)
     sessions_changed = Signal(list)
+    snapshots_changed = Signal(list)
+    calibration_updated = Signal(object, object, object)
+    pomodoro_alert = Signal(str)
+    distraction_nudge = Signal(str)
 
     def __init__(
         self,
         config_path: Path = Path("faceclock_config.json"),
         db_path: Path = Path("faceclock_sessions.db"),
+        snapshots_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.config_path = config_path
         self.config = AppConfig.load(config_path)
         self.db = SessionDatabase(db_path)
+        self.snapshots_dir = snapshots_dir or (db_path.parent / "snapshots")
         self.machine = StudyStateMachine(
             away_grace_seconds=self.config.away_grace_seconds,
             return_confirm_seconds=self.config.return_confirm_seconds,
@@ -150,6 +254,18 @@ class StudyController(QObject):
         self._is_studying = False
         self._ai_status = "Camera idle"
         self._blocked_reason: str | None = None
+        self._today_saved_seconds = self.db.get_today_study_seconds()
+        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
+
+        # Study snapshots & nudges & Pomodoro
+        self._last_snapshot_time = 0.0
+        self._blocked_since: float | None = None
+        self._nudge_sent_for_block = False
+        self._seated_since: float | None = None
+
+        self._pomodoro_is_break = False
+        self._pomodoro_phase_elapsed = 0.0
+        self._last_pomo_tick = time.monotonic()
 
         self._presence_worker: PresenceWorker | None = None
         self._blocker_worker: AppBlockerWorker | None = None
@@ -157,6 +273,9 @@ class StudyController(QObject):
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(250)
         self._tick_timer.timeout.connect(self._on_tick)
+
+        if self.config.auto_start_when_seated:
+            self._start_standby_presence()
 
     def start_session(self) -> None:
         """Start a new study session and launch background detectors."""
@@ -166,8 +285,16 @@ class StudyController(QObject):
         self._is_studying = True
         self._ai_status = "Starting camera..."
         self._blocked_reason = None
+        self._last_snapshot_time = time.monotonic()
+        self._blocked_since = None
+        self._nudge_sent_for_block = False
+        self._seated_since = None
+        self._pomodoro_is_break = False
+        self._pomodoro_phase_elapsed = 0.0
+        self._last_pomo_tick = time.monotonic()
+
         self.machine.start(time.monotonic())
-        self._start_workers()
+        self._ensure_workers_running()
         self._tick_timer.start()
         self._emit_snapshot()
 
@@ -177,6 +304,20 @@ class StudyController(QObject):
 
     def resume_manual(self) -> None:
         self.machine.resume_manual(time.monotonic())
+        self._last_pomo_tick = time.monotonic()
+        self._emit_snapshot()
+
+    def toggle_pause(self) -> None:
+        if self.machine.state == StudyState.IDLE:
+            self.start_session()
+        elif self.machine.state == StudyState.PAUSED_MANUAL:
+            self.resume_manual()
+        else:
+            self.pause_manual()
+
+    def set_active_subject(self, subject: str) -> None:
+        self.config.active_subject = subject or "General"
+        self.config.save(self.config_path)
         self._emit_snapshot()
 
     def stop_and_save(self) -> None:
@@ -197,13 +338,20 @@ class StudyController(QObject):
                 paused_away_seconds=counters.paused_away_seconds,
                 paused_blocked_seconds=counters.paused_blocked_seconds,
                 paused_manual_seconds=counters.paused_manual_seconds,
+                subject=self.config.active_subject,
             )
 
         self._session_started_at = None
         self._ai_status = "Camera idle"
         self._blocked_reason = None
+        self._today_saved_seconds = self.db.get_today_study_seconds()
+        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
         self.sessions_changed.emit(self.get_recent_sessions())
+        self.snapshots_changed.emit(self.get_recent_snapshots())
         self._emit_snapshot()
+
+        if self.config.auto_start_when_seated:
+            self._start_standby_presence()
 
     def set_show_preview(self, enabled: bool) -> None:
         self.config.show_camera_preview = enabled
@@ -221,13 +369,21 @@ class StudyController(QObject):
             away_grace_seconds=new_config.away_grace_seconds,
             return_confirm_seconds=new_config.return_confirm_seconds,
         )
+        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
         if self.machine.state != StudyState.IDLE:
             self._stop_workers()
-            self._start_workers()
+            self._ensure_workers_running()
+        elif self.config.auto_start_when_seated:
+            self._start_standby_presence()
+        else:
+            self._stop_workers()
         self._emit_snapshot()
 
     def get_recent_sessions(self) -> list[StudySessionRecord]:
-        return self.db.get_recent_sessions(limit=8)
+        return self.db.get_recent_sessions(limit=12)
+
+    def get_recent_snapshots(self) -> list[StudySnapshotRecord]:
+        return self.db.get_recent_snapshots(limit=40)
 
     def shutdown(self) -> None:
         """Cleanly stop workers and close database on app exit."""
@@ -237,14 +393,19 @@ class StudyController(QObject):
             self._stop_workers()
         self.db.close()
 
-    def _start_workers(self) -> None:
-        self._presence_worker = PresenceWorker(self.config, self)
-        self._presence_worker.presence_updated.connect(self._on_presence_updated)
-        self._presence_worker.start()
+    def _start_standby_presence(self) -> None:
+        if self._presence_worker is None:
+            self._presence_worker = PresenceWorker(self.config, self)
+            self._presence_worker.presence_updated.connect(self._on_presence_updated)
+            self._presence_worker.calibration_updated.connect(self.calibration_updated.emit)
+            self._presence_worker.start()
 
-        self._blocker_worker = AppBlockerWorker(self.config, self)
-        self._blocker_worker.blocker_updated.connect(self._on_blocker_updated)
-        self._blocker_worker.start()
+    def _ensure_workers_running(self) -> None:
+        self._start_standby_presence()
+        if self._blocker_worker is None:
+            self._blocker_worker = AppBlockerWorker(self.config, self)
+            self._blocker_worker.blocker_updated.connect(self._on_blocker_updated)
+            self._blocker_worker.start()
 
     def _stop_workers(self) -> None:
         if self._presence_worker is not None:
@@ -260,28 +421,132 @@ class StudyController(QObject):
         if q_image is not None:
             self.preview_frame_ready.emit(q_image)
 
+        # Hands-free auto-start when seated
+        if self.machine.state == StudyState.IDLE and self.config.auto_start_when_seated:
+            now = time.monotonic()
+            if is_studying:
+                if self._seated_since is None:
+                    self._seated_since = now
+                elif now - self._seated_since >= self.config.auto_start_confirm_seconds:
+                    self._seated_since = None
+                    self.start_session()
+            else:
+                self._seated_since = None
+
     def _on_blocker_updated(self, reason: object) -> None:
         self._blocked_reason = reason if isinstance(reason, str) and reason else None
 
     def _on_tick(self) -> None:
-        self.machine.tick(
-            now=time.monotonic(),
+        now = time.monotonic()
+        prev_state = self.machine.state
+        new_state = self.machine.tick(
+            now=now,
             is_studying=self._is_studying,
             blocked_reason=self._blocked_reason,
         )
+
+        # Distraction nudge after prolonged block
+        if new_state == StudyState.PAUSED_BLOCKED_APP:
+            if self._blocked_since is None:
+                self._blocked_since = now
+                self._nudge_sent_for_block = False
+            elif (
+                not self._nudge_sent_for_block
+                and now - self._blocked_since >= self.config.distraction_nudge_seconds
+            ):
+                self._nudge_sent_for_block = True
+                self.distraction_nudge.emit(
+                    f"Focus paused — close {self.machine.blocked_reason or 'distraction'} to resume."
+                )
+        else:
+            self._blocked_since = None
+            self._nudge_sent_for_block = False
+
+        # Pomodoro timer progression
+        dt_pomo = max(0.0, now - self._last_pomo_tick)
+        self._last_pomo_tick = now
+        if self.config.pomodoro_enabled:
+            if self._pomodoro_is_break:
+                self._pomodoro_phase_elapsed += dt_pomo
+                target = max(60.0, self.config.pomodoro_break_minutes * 60.0)
+                if self._pomodoro_phase_elapsed >= target:
+                    self._pomodoro_is_break = False
+                    self._pomodoro_phase_elapsed = 0.0
+                    self.pomodoro_alert.emit("Break finished! Ready for the next study block.")
+            elif new_state == StudyState.STUDYING:
+                self._pomodoro_phase_elapsed += dt_pomo
+                target = max(60.0, self.config.pomodoro_work_minutes * 60.0)
+                if self._pomodoro_phase_elapsed >= target:
+                    self._pomodoro_is_break = True
+                    self._pomodoro_phase_elapsed = 0.0
+                    self.pomodoro_alert.emit(
+                        f"Great focus! Take a {self.config.pomodoro_break_minutes}-minute break."
+                    )
+
+        # Periodic Study Snapshot Audit (or on state change into Away/Blocked)
+        if self.config.enable_study_snapshots and self._presence_worker is not None:
+            interval = max(10.0, self.config.snapshot_interval_seconds)
+            state_changed_to_pause = (
+                prev_state == StudyState.STUDYING
+                and new_state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP)
+            )
+            if (now - self._last_snapshot_time >= interval) or state_changed_to_pause:
+                self._capture_audit_snapshot(new_state)
+                self._last_snapshot_time = now
+
         self._emit_snapshot()
 
+    def _capture_audit_snapshot(self, state: StudyState) -> None:
+        frame = self._presence_worker.get_latest_frame() if self._presence_worker else None
+        if frame is None:
+            return
+        ts = datetime.now()
+        day_dir = self.snapshots_dir / ts.strftime("%Y-%m-%d")
+        day_dir.mkdir(parents=True, exist_ok=True)
+        img_path = day_dir / f"{ts.strftime('%H%M%S')}.jpg"
+
+        h, w = frame.shape[:2]
+        if w > 480:
+            scale = 480.0 / w
+            thumb = cv2.resize(frame, (480, max(1, int(h * scale))))
+        else:
+            thumb = frame
+
+        if cv2.imwrite(str(img_path), thumb, [int(cv2.IMWRITE_JPEG_QUALITY), 75]):
+            reason = (
+                self.machine.blocked_reason
+                if state == StudyState.PAUSED_BLOCKED_APP and self.machine.blocked_reason
+                else self._ai_status
+            )
+            self.db.save_snapshot(
+                captured_at=ts,
+                image_path=str(img_path),
+                state=state.value,
+                reason=reason,
+            )
+            self.snapshots_changed.emit(self.get_recent_snapshots())
+
     def _emit_snapshot(self) -> None:
-        today_saved = self.db.get_today_study_seconds()
         c = self.machine.counters
+        pomo_target = (
+            self.config.pomodoro_break_minutes * 60.0
+            if self._pomodoro_is_break
+            else self.config.pomodoro_work_minutes * 60.0
+        )
         snap = UIStateSnapshot(
             state=self.machine.state,
             active_seconds=c.active_study_seconds,
             away_seconds=c.paused_away_seconds,
             blocked_seconds=c.paused_blocked_seconds,
             manual_seconds=c.paused_manual_seconds,
-            today_total_seconds=today_saved + c.active_study_seconds,
+            today_total_seconds=self._today_saved_seconds + c.active_study_seconds,
+            daily_goal_seconds=max(0.0, self.config.daily_goal_minutes * 60.0),
+            streak_days=self._streak_days,
             ai_status=self._ai_status,
             blocked_reason=self.machine.blocked_reason,
+            subject=self.config.active_subject,
+            pomodoro_enabled=self.config.pomodoro_enabled,
+            pomodoro_is_break=self._pomodoro_is_break,
+            pomodoro_remaining_seconds=max(0.0, pomo_target - self._pomodoro_phase_elapsed),
         )
         self.snapshot_changed.emit(snap)

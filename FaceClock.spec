@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('models/face_landmarker.task', 'models')]
+datas = [('models', 'models')]
 binaries = []
 hiddenimports = []
 datas += collect_data_files('cv2')

@@ -3,7 +3,10 @@
 from datetime import datetime
 from pathlib import Path
 
-from faceclock.detectors.presence import evaluate_head_pose
+import numpy as np
+
+from faceclock.detectors.presence import FacePresenceDetector, evaluate_head_pose
+from faceclock.detectors.vlm_checker import parse_vlm_response
 from faceclock.storage.database import SessionDatabase
 
 
@@ -17,6 +20,33 @@ def test_evaluate_head_pose_thresholds() -> None:
 
     ok_down, _ = evaluate_head_pose(pitch=-50.0, yaw=0.0, min_pitch_down_degrees=-35.0)
     assert ok_down is False
+
+    ok_ear, msg_ear = evaluate_head_pose(pitch=0.0, yaw=0.0, ear=0.08, min_ear=0.14)
+    assert ok_ear is False
+    assert "eyes" in msg_ear.lower()
+
+
+def test_parse_vlm_response() -> None:
+    ok_yes, msg_yes = parse_vlm_response("YES: reading textbook")
+    assert ok_yes is True
+    assert "reading textbook" in msg_yes
+
+    ok_no, msg_no = parse_vlm_response("NO: looking at smartphone")
+    assert ok_no is False
+    assert "smartphone" in msg_no
+
+
+def test_detector_initializes_both_models_and_analyzes_frame() -> None:
+    detector = FacePresenceDetector()
+    try:
+        assert detector._landmarker is not None
+        assert detector._yunet is not None
+        blank = np.zeros((240, 320, 3), dtype=np.uint8)
+        res = detector.analyze_frame(blank, annotate=True, timestamp_ms=100)
+        assert res.face_detected is False
+        assert res.annotated_frame is not None
+    finally:
+        detector.close()
 
 
 def test_session_database_save_and_today_total(tmp_path: Path) -> None:
@@ -32,11 +62,39 @@ def test_session_database_save_and_today_total(tmp_path: Path) -> None:
             paused_away_seconds=180.0,
             paused_blocked_seconds=120.0,
             paused_manual_seconds=0.0,
+            subject="Coding",
         )
         assert row_id >= 1
         assert db.get_today_study_seconds(today=now) == 2400.0
         recent = db.get_recent_sessions(limit=5)
         assert len(recent) == 1
         assert recent[0].active_study_seconds == 2400.0
+        assert recent[0].subject == "Coding"
+
+        # Snapshots
+        snap_id = db.save_snapshot(
+            captured_at=now,
+            image_path="snapshots/test.jpg",
+            state="studying",
+            reason="Studying (attentive)",
+            session_id=row_id,
+        )
+        assert snap_id >= 1
+        snaps = db.get_recent_snapshots(limit=5)
+        assert len(snaps) == 1
+        assert snaps[0].state == "studying"
+
+        # Daily stats, streak, and CSV/Markdown export
+        stats = db.get_daily_stats(days=7, today=now)
+        assert len(stats) == 7
+        assert stats[-1].active_seconds == 2400.0
+        assert db.get_streak_days(daily_goal_seconds=1800.0, today=now) == 1
+
+        csv_out = tmp_path / "export.csv"
+        md_out = tmp_path / "export.md"
+        assert db.export_csv(csv_out) == 1
+        assert db.export_markdown(md_out) == 1
+        assert "Coding" in csv_out.read_text(encoding="utf-8")
+        assert "| 1 | Coding |" in md_out.read_text(encoding="utf-8")
     finally:
         db.close()
