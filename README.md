@@ -22,9 +22,9 @@
 
 ## Quick Start
 
-### Option 1: Portable Windows Download (GitHub Releases)
-1. Download `FaceClock-v*-win64-portable.zip` from the **Releases** tab on GitHub.
-2. Extract the ZIP anywhere on your PC and double-click `FaceClock.exe` *(optional: run `Create_Desktop_Shortcut.bat` to add a Desktop shortcut)*.
+### Option 1: Windows Installer Wizard (GitHub Releases)
+1. Download `FaceClock-v*-win64-Setup.exe` from the **Releases** tab on GitHub.
+2. Run the installer wizard, choose your install location and whether to add a Desktop shortcut, and launch FaceClock.
 
 ### Option 2: Run from Source with `uv`
 

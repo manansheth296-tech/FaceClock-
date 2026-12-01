@@ -1,4 +1,4 @@
-name: Release Portable Windows App
+name: Release Windows Installer
 
 on:
   push:
@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag/version (e.g. v0.1.0)"
+        description: "Release tag/version (e.g. v0.1.1)"
         required: true
-        default: "v0.1.0"
+        default: "v0.1.1"
 
 permissions:
   contents: write
 
 jobs:
-  build-windows-portable:
+  build-windows-installer:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -30,7 +30,14 @@ jobs:
       - name: Run unit tests
         run: uv run pytest -v
 
-      - name: Build portable package
+      - name: Install Inno Setup if needed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows Setup Wizard
         shell: pwsh
         run: |
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.version }}" }
@@ -40,6 +47,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
-          name: FaceClock ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }} (Portable Windows)
+          name: FaceClock ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }} (Windows Installer)
           generate_release_notes: true
-          files: release/FaceClock-*-win64-portable.zip
+          files: release/FaceClock-*-win64-Setup.exe
