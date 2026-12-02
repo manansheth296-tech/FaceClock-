@@ -40,6 +40,16 @@ def format_duration(seconds: float) -> str:
 
 
 @dataclass
+class TimeStop:
+    """A recorded lap/checkpoint during a study session."""
+
+    index: int
+    elapsed_seconds: float
+    split_seconds: float
+    label: str = ""
+
+
+@dataclass
 class UIStateSnapshot:
     """Immutable snapshot pushed to the UI on every tick."""
 
@@ -58,6 +68,8 @@ class UIStateSnapshot:
     pomodoro_is_break: bool
     pomodoro_remaining_seconds: float
     ollama_status: str = "Off"
+    time_stops: tuple[TimeStop, ...] = ()
+    target_stop_minutes: int = 0
 
 
 class PresenceWorker(QThread):
@@ -341,6 +353,7 @@ class StudyController(QObject):
     pomodoro_alert = Signal(str)
     distraction_nudge = Signal(str)
     ollama_status_changed = Signal(str)
+    target_stop_reached = Signal(str)
 
     def __init__(
         self,
@@ -375,6 +388,12 @@ class StudyController(QObject):
         self._pomodoro_is_break = False
         self._pomodoro_phase_elapsed = 0.0
         self._last_pomo_tick = time.monotonic()
+        self._time_stops = []
+        self._target_stop_triggered = False
+
+        self._time_stops: list[TimeStop] = []
+        self._target_stop_minutes: int = 0
+        self._target_stop_triggered: bool = False
 
         self._presence_worker: PresenceWorker | None = None
         self._blocker_worker: AppBlockerWorker | None = None
@@ -413,6 +432,8 @@ class StudyController(QObject):
         self._pomodoro_is_break = False
         self._pomodoro_phase_elapsed = 0.0
         self._last_pomo_tick = time.monotonic()
+        self._time_stops = []
+        self._target_stop_triggered = False
 
         self.machine.start(time.monotonic())
         self._ensure_workers_running()
@@ -439,6 +460,29 @@ class StudyController(QObject):
     def set_active_subject(self, subject: str) -> None:
         self.config.active_subject = subject or "General"
         self.config.save(self.config_path)
+        self._emit_snapshot()
+
+    def record_time_stop(self, label: str = "") -> TimeStop | None:
+        """Record a timestamped study checkpoint (lap) during an active session."""
+        if self.machine.state == StudyState.IDLE:
+            return None
+        elapsed = self.machine.counters.active_study_seconds
+        prev_elapsed = self._time_stops[-1].elapsed_seconds if self._time_stops else 0.0
+        split = max(0.0, elapsed - prev_elapsed)
+        stop = TimeStop(
+            index=len(self._time_stops) + 1,
+            elapsed_seconds=elapsed,
+            split_seconds=split,
+            label=label.strip() or f"Stop #{len(self._time_stops) + 1}",
+        )
+        self._time_stops.append(stop)
+        self._emit_snapshot()
+        return stop
+
+    def set_target_stop_minutes(self, minutes: int) -> None:
+        """Set an auto-pause target duration in minutes (0 disables)."""
+        self._target_stop_minutes = max(0, minutes)
+        self._target_stop_triggered = False
         self._emit_snapshot()
 
     def stop_and_save(self) -> None:
@@ -654,6 +698,20 @@ class StudyController(QObject):
                         f"Great focus! Take a {self.config.pomodoro_break_minutes}-minute break."
                     )
 
+        # Auto-pause when Target Time Stop is reached
+        if (
+            self._target_stop_minutes > 0
+            and not self._target_stop_triggered
+            and new_state == StudyState.STUDYING
+            and self.machine.counters.active_study_seconds >= self._target_stop_minutes * 60.0
+        ):
+            self._target_stop_triggered = True
+            self.record_time_stop(label=f"Target {self._target_stop_minutes}m")
+            self.machine.pause_manual(now)
+            self.target_stop_reached.emit(
+                f"Target time stop reached ({self._target_stop_minutes}m). Timer paused!"
+            )
+
         # Periodic Study Snapshot Audit (or on state change into Away/Blocked)
         if self.config.enable_study_snapshots and self._presence_worker is not None:
             interval = max(10.0, self.config.snapshot_interval_seconds)
@@ -720,5 +778,7 @@ class StudyController(QObject):
             pomodoro_is_break=self._pomodoro_is_break,
             pomodoro_remaining_seconds=max(0.0, pomo_target - self._pomodoro_phase_elapsed),
             ollama_status=self._ollama_status,
+            time_stops=tuple(self._time_stops),
+            target_stop_minutes=self._target_stop_minutes,
         )
         self.snapshot_changed.emit(snap)

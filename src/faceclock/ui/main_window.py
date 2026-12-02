@@ -215,9 +215,21 @@ class MainWindow(QMainWindow):
             "border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
         )
 
+        self.target_combo = QComboBox()
+        for label, mins in (("Target: Off", 0), ("Stop: 25m", 25), ("Stop: 45m", 45), ("Stop: 60m", 60), ("Stop: 90m", 90)):
+            self.target_combo.addItem(label, mins)
+        self.target_combo.currentIndexChanged.connect(
+            lambda: self.controller.set_target_stop_minutes(int(self.target_combo.currentData() or 0))
+        )
+        self.target_combo.setStyleSheet(
+            "background-color: #0c0e12; color: #c2c6d6; border: 1px solid #282a2e;"
+            "border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
+        )
+
         top_badge_row.addWidget(self.status_badge)
         top_badge_row.addStretch()
         top_badge_row.addWidget(self.pomo_badge)
+        top_badge_row.addWidget(self.target_combo)
         top_badge_row.addWidget(self.subject_combo)
         card_layout.addLayout(top_badge_row)
 
@@ -260,6 +272,17 @@ class MainWindow(QMainWindow):
         chips_row.addWidget(blocked_chip)
         chips_row.addWidget(manual_chip)
         card_layout.addLayout(chips_row)
+
+        self.stops_label = QLabel("")
+        self.stops_label.setWordWrap(True)
+        self.stops_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-size: 10px; font-weight: 600; color: #adc6ff;"
+            "background-color: #0c0e12; border: 1px solid #282a2e;"
+            "border-radius: 8px; padding: 5px 8px;"
+        )
+        self.stops_label.setVisible(False)
+        card_layout.addWidget(self.stops_label)
 
         root.addWidget(clock_card)
 
@@ -329,12 +352,17 @@ class MainWindow(QMainWindow):
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
+        self.lap_btn = QPushButton("+ Time Stop")
+        self.lap_btn.setEnabled(False)
+        self.lap_btn.clicked.connect(lambda: self.controller.record_time_stop())
+
         self.stop_btn = QPushButton("Stop && Save")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.controller.stop_and_save)
 
         ctrl_row.addWidget(self.start_btn, stretch=2)
         ctrl_row.addWidget(self.pause_btn, stretch=1)
+        ctrl_row.addWidget(self.lap_btn, stretch=1)
         ctrl_row.addWidget(self.stop_btn, stretch=1)
         root.addLayout(ctrl_row)
 
@@ -401,9 +429,11 @@ class MainWindow(QMainWindow):
         self.controller.sessions_changed.connect(self._on_sessions_changed)
         self.controller.pomodoro_alert.connect(self._show_tray_alert)
         self.controller.distraction_nudge.connect(self._show_tray_alert)
+        self.controller.target_stop_reached.connect(self._show_tray_alert)
         self.controller.ollama_status_changed.connect(self._on_ollama_status)
         self.mini_window.expand_requested.connect(self._switch_to_main)
         self.mini_window.pause_resume_requested.connect(self.controller.toggle_pause)
+        self.mini_window.time_stop_requested.connect(lambda: self.controller.record_time_stop())
         self.mini_window.stop_requested.connect(self.controller.stop_and_save)
 
         self._setup_tray()
@@ -611,8 +641,20 @@ class MainWindow(QMainWindow):
         is_idle = snap.state == StudyState.IDLE
         self.start_btn.setEnabled(is_idle)
         self.stop_btn.setEnabled(not is_idle)
+        self.lap_btn.setEnabled(not is_idle)
         self.pause_btn.setEnabled(not is_idle)
         self.pause_btn.setText("Resume" if snap.state == StudyState.PAUSED_MANUAL else "Pause")
+
+        if snap.time_stops:
+            recent = snap.time_stops[-3:]
+            summary = "  •  ".join(
+                f"{s.label} {format_duration(s.elapsed_seconds)} (+{format_duration(s.split_seconds)})"
+                for s in recent
+            )
+            self.stops_label.setText(f"Stops ({len(snap.time_stops)}):  {summary}")
+            self.stops_label.setVisible(True)
+        else:
+            self.stops_label.setVisible(False)
 
         self._on_ollama_status(snap.ollama_status)
         self.mini_window.update_snapshot(snap)

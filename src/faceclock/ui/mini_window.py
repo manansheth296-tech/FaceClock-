@@ -29,6 +29,7 @@ class MiniClockWindow(QWidget):
     expand_requested = Signal()
     pause_resume_requested = Signal()
     stop_requested = Signal()
+    time_stop_requested = Signal()
 
     def __init__(self, always_on_top: bool = True) -> None:
         super().__init__()
@@ -38,7 +39,7 @@ class MiniClockWindow(QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(268, 114)
+        self.setFixedSize(288, 116)
         self._drag_pos: QPoint | None = None
 
         outer = QVBoxLayout(self)
@@ -116,9 +117,12 @@ class MiniClockWindow(QWidget):
         layout.addLayout(mid_row)
 
         bot_row = QHBoxLayout()
-        bot_row.setSpacing(6)
+        bot_row.setSpacing(5)
         self.pause_btn = QPushButton("Pause")
         self.pause_btn.clicked.connect(self.pause_resume_requested.emit)
+        self.lap_btn = QPushButton("+ Stop")
+        self.lap_btn.setToolTip("Mark a Time Stop checkpoint")
+        self.lap_btn.clicked.connect(self.time_stop_requested.emit)
         self.end_btn = QPushButton("End")
         self.end_btn.clicked.connect(self.stop_requested.emit)
         self.hint_label = QLabel("Standby")
@@ -126,6 +130,7 @@ class MiniClockWindow(QWidget):
         self.hint_label.setStyleSheet("font-size: 10px; font-weight: 600; color: #8c909f;")
 
         bot_row.addWidget(self.pause_btn)
+        bot_row.addWidget(self.lap_btn)
         bot_row.addWidget(self.end_btn)
         bot_row.addStretch()
         bot_row.addWidget(self.hint_label)
@@ -188,11 +193,14 @@ class MiniClockWindow(QWidget):
         )
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {color};")
-        self.hint_label.setText(hint)
+        stops_cnt = len(snap.time_stops)
+        hint_txt = f"{hint} • {stops_cnt}s" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
+        self.hint_label.setText(hint_txt)
         self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {color};")
 
         is_idle = snap.state == StudyState.IDLE
         self.end_btn.setEnabled(not is_idle)
+        self.lap_btn.setEnabled(not is_idle)
         if is_idle:
             self.pause_btn.setText("Start")
             self.pause_btn.setEnabled(True)
