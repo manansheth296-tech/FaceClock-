@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import StudyController, format_duration
 from faceclock.storage.database import DailyStudyStat, StudySnapshotRecord
-from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme
+from faceclock.ui.glass_theme import UITheme, enable_windows_acrylic, get_theme
 
 
 class WeeklyBarChart(QWidget):
@@ -34,11 +34,13 @@ class WeeklyBarChart(QWidget):
         self,
         stats: list[DailyStudyStat],
         goal_minutes: float = 120.0,
+        theme: UITheme | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._stats = stats
         self._goal_minutes = max(0.0, goal_minutes)
+        self._theme = theme or get_theme("Midnight Glass")
         self.setMinimumHeight(210)
 
     def paintEvent(self, _event: QPaintEvent) -> None:
@@ -53,8 +55,9 @@ class WeeklyBarChart(QWidget):
         max_mins = max([s.active_seconds / 60.0 for s in self._stats] + [self._goal_minutes, 30.0])
 
         # Grid lines
-        grid_pen = QPen(QColor("#282a2e"), 1)
-        text_pen = QPen(QColor("#8c909f"))
+        grid_color = QColor(148, 163, 184, 52) if self._theme.is_dark else QColor(15, 23, 42, 34)
+        grid_pen = QPen(grid_color, 1)
+        text_pen = QPen(QColor(self._theme.text_secondary))
         for frac in (0.0, 0.5, 1.0):
             y = int(pad_t + plot_h * (1.0 - frac))
             painter.setPen(grid_pen)
@@ -65,7 +68,7 @@ class WeeklyBarChart(QWidget):
         # Dashed daily goal line
         if self._goal_minutes > 0:
             goal_y = int(pad_t + plot_h * (1.0 - min(1.0, self._goal_minutes / max_mins)))
-            pen_goal = QPen(QColor("#adc6ff"), 1, Qt.PenStyle.DashLine)
+            pen_goal = QPen(QColor(self._theme.accent_light), 1, Qt.PenStyle.DashLine)
             painter.setPen(pen_goal)
             painter.drawLine(pad_l, goal_y, w - pad_r, goal_y)
 
@@ -84,11 +87,11 @@ class WeeklyBarChart(QWidget):
             painter.setPen(Qt.PenStyle.NoPen)
             if mins > 0:
                 grad = QLinearGradient(0, y, 0, pad_t + plot_h)
-                grad.setColorAt(0.0, QColor("#4edea3"))
-                grad.setColorAt(1.0, QColor("#00a572"))
+                grad.setColorAt(0.0, QColor(self._theme.accent_light))
+                grad.setColorAt(1.0, QColor(self._theme.accent_dark))
                 painter.setBrush(QBrush(grad))
             else:
-                painter.setBrush(QColor("#282a2e"))
+                painter.setBrush(grid_color)
             painter.drawRoundedRect(x, y, bar_w, max(3, bar_h), 4, 4)
 
             painter.setPen(text_pen)
@@ -197,7 +200,13 @@ class InsightsDialog(QDialog):
         ch_hdr = QLabel("Active Study Minutes (Last 7 Days)")
         ch_hdr.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {th.text_secondary}; border: none;")
         ch_lay.addWidget(ch_hdr)
-        ch_lay.addWidget(WeeklyBarChart(stats, goal_minutes=float(self.controller.config.daily_goal_minutes)))
+        ch_lay.addWidget(
+            WeeklyBarChart(
+                stats,
+                goal_minutes=float(self.controller.config.daily_goal_minutes),
+                theme=th,
+            )
+        )
         lay.addWidget(chart_card)
 
         exp_row = QHBoxLayout()

@@ -238,9 +238,9 @@ class MainWindow(QMainWindow):
         self.status_badge = QLabel("●  IDLE — Ready to study")
         self.pomo_badge = QLabel("")
         self.pomo_badge.setStyleSheet(
-            "font-size: 10px; font-weight: 700; color: #93C5FD;"
-            "background-color: rgba(59, 130, 246, 0.20);"
-            "border: 1px solid rgba(147, 197, 253, 0.35);"
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg};"
+            f"border: 1px solid {t.accent_tint_border};"
             "border-radius: 10px; padding: 4px 10px;"
         )
         self.pomo_badge.setVisible(False)
@@ -448,6 +448,12 @@ class MainWindow(QMainWindow):
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
             f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
         )
+        self.pomo_badge.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg};"
+            f"border: 1px solid {t.accent_tint_border};"
+            "border-radius: 10px; padding: 4px 10px;"
+        )
         hist_hdr.addWidget(self.hist_title)
         hist_hdr.addWidget(self.session_count_lbl)
         hist_hdr.addStretch()
@@ -636,6 +642,12 @@ class MainWindow(QMainWindow):
         self.session_count_lbl.setStyleSheet(
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
             f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
+        )
+        self.pomo_badge.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg};"
+            f"border: 1px solid {t.accent_tint_border};"
+            "border-radius: 10px; padding: 4px 10px;"
         )
         self.title_lbl.setStyleSheet(
             f"font-size: 20px; font-weight: 800; color: {t.text_primary}; background: transparent;"
