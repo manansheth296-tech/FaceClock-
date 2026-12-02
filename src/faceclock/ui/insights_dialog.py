@@ -163,24 +163,25 @@ class InsightsDialog(QDialog):
         avg_day = total_week / 7.0
         streak = self.controller.db.get_streak_days(self.controller.config.daily_goal_minutes * 60.0)
 
+        th = self._theme
         kpi_row = QHBoxLayout()
         for title, val in (
-            ("LAST 7 DAYS", format_duration(total_week)),
-            ("DAILY AVERAGE", format_duration(avg_day)),
-            ("CURRENT STREAK", f"{streak} day{'s' if streak != 1 else ''}"),
+            ("Last 7 Days", format_duration(total_week)),
+            ("Daily Average", format_duration(avg_day)),
+            ("Current Streak", f"{streak} day{'s' if streak != 1 else ''}"),
         ):
             card = QFrame()
             card.setStyleSheet(
-                "QFrame { background-color: #0c0e12; border: 1px solid #282a2e; border-radius: 10px; }"
+                f"QFrame {{ background-color: {th.well_bg}; border: none; border-radius: 10px; }}"
             )
             c_lay = QVBoxLayout(card)
             c_lay.setContentsMargins(12, 10, 12, 10)
             t = QLabel(title)
-            t.setStyleSheet("font-size: 10px; font-weight: 700; color: #8c909f; border: none;")
+            t.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {th.text_secondary}; border: none;")
             v = QLabel(val)
             v.setStyleSheet(
                 "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-                "font-size: 18px; font-weight: 700; color: #4edea3; border: none;"
+                f"font-size: 18px; font-weight: 700; color: {th.accent_light}; border: none;"
             )
             c_lay.addWidget(t)
             c_lay.addWidget(v)
@@ -189,24 +190,28 @@ class InsightsDialog(QDialog):
 
         chart_card = QFrame()
         chart_card.setStyleSheet(
-            "QFrame { background-color: #0c0e12; border: 1px solid #282a2e; border-radius: 10px; }"
+            f"QFrame {{ background-color: {th.well_bg}; border: none; border-radius: 10px; }}"
         )
         ch_lay = QVBoxLayout(chart_card)
         ch_lay.setContentsMargins(12, 10, 12, 10)
-        ch_hdr = QLabel("ACTIVE STUDY MINUTES (LAST 7 DAYS)")
-        ch_hdr.setStyleSheet("font-size: 10px; font-weight: 700; color: #c2c6d6; border: none;")
+        ch_hdr = QLabel("Active Study Minutes (Last 7 Days)")
+        ch_hdr.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {th.text_secondary}; border: none;")
         ch_lay.addWidget(ch_hdr)
         ch_lay.addWidget(WeeklyBarChart(stats, goal_minutes=float(self.controller.config.daily_goal_minutes)))
         lay.addWidget(chart_card)
 
         exp_row = QHBoxLayout()
         csv_btn = QPushButton("Export CSV...")
+        csv_btn.setAutoDefault(False)
         csv_btn.clicked.connect(self._export_csv)
         md_btn = QPushButton("Export Markdown...")
+        md_btn.setAutoDefault(False)
         md_btn.clicked.connect(self._export_md)
         done_btn = QPushButton("Done")
+        done_btn.setAutoDefault(False)
+        done_btn.setDefault(False)
         done_btn.setStyleSheet(
-            "background-color: #adc6ff; color: #001a42; border: none; font-weight: 700;"
+            f"background-color: {th.accent_dark}; color: {th.accent_btn_text}; border: 1px solid {th.accent_border}; font-weight: 700;"
         )
         done_btn.clicked.connect(self.accept)
         exp_row.addWidget(csv_btn)

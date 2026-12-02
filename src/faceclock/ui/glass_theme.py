@@ -221,8 +221,32 @@ QFrame#glassCard {{
 }}
 QFrame#glassWell {{
     background-color: {t.well_bg};
-    border: 1px solid {t.well_border};
+    border: none;
     border-radius: 12px;
+}}
+QComboBox {{
+    background-color: {t.btn_bg};
+    color: {t.text_primary};
+    border: 1px solid {t.btn_border};
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QComboBox:hover {{
+    background-color: {t.btn_hover};
+    border-color: {t.accent_tint_border};
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 18px;
+}}
+QComboBox QAbstractItemView {{
+    background-color: {t.win_bg};
+    color: {t.text_primary};
+    border: 1px solid {t.card_border};
+    selection-background-color: {t.accent_tint_bg};
+    selection-color: {t.text_primary};
 }}
 QCheckBox {{
     color: {t.text_secondary};

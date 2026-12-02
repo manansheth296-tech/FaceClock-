@@ -65,11 +65,11 @@ def _make_stat_well(title: str, dot_color: str, text_color: str = "#F1F5F9") -> 
     lay.setContentsMargins(8, 7, 8, 7)
     lay.setSpacing(2)
 
-    t_lbl = QLabel(f"● {title}")
+    t_lbl = QLabel(title)
     t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
     t_lbl.setStyleSheet(
-        f"font-size: 9px; font-weight: 700; color: {dot_color};"
-        "border: none; background: transparent; letter-spacing: 0.5px;"
+        f"font-size: 10px; font-weight: 700; color: {dot_color};"
+        "border: none; background: transparent;"
     )
 
     v_lbl = QLabel("00:00:00")
@@ -245,17 +245,11 @@ class MainWindow(QMainWindow):
         )
         self.pomo_badge.setVisible(False)
 
-        combo_qss = (
-            "background-color: rgba(8, 11, 17, 0.65); color: #E2E8F0;"
-            "border: 1px solid rgba(255, 255, 255, 0.14);"
-            "border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
-        )
         self.subject_combo = QComboBox()
         for tag in controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(controller.config.active_subject)
         self.subject_combo.currentTextChanged.connect(self.controller.set_active_subject)
-        self.subject_combo.setStyleSheet(combo_qss)
 
         self.target_combo = QComboBox()
         for label, mins in (
@@ -271,7 +265,6 @@ class MainWindow(QMainWindow):
                 int(self.target_combo.currentData() or 0)
             )
         )
-        self.target_combo.setStyleSheet(combo_qss)
 
         top_badge_row.addWidget(self.status_badge)
         top_badge_row.addStretch()
@@ -331,10 +324,10 @@ class MainWindow(QMainWindow):
         prev_lay.setSpacing(6)
 
         prev_hdr = QHBoxLayout()
-        prev_title = QLabel("LIVE AI CAMERA")
-        prev_title.setFixedHeight(22)
-        prev_title.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.text_secondary}; border: none; background: transparent;"
+        self.prev_title = QLabel("Live AI Camera")
+        self.prev_title.setFixedHeight(22)
+        self.prev_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
         )
         self.ollama_badge = QLabel("● Ollama: Off")
         self.ollama_badge.setFixedHeight(22)
@@ -348,7 +341,7 @@ class MainWindow(QMainWindow):
             f"border: 1px solid {t.accent_tint_border};"
             "border-radius: 6px; padding: 2px 8px;"
         )
-        prev_hdr.addWidget(prev_title)
+        prev_hdr.addWidget(self.prev_title)
         prev_hdr.addStretch()
         prev_hdr.addWidget(self.ollama_badge)
         prev_hdr.addWidget(self.inf_badge)
@@ -422,17 +415,17 @@ class MainWindow(QMainWindow):
         stats_lay.setContentsMargins(14, 12, 14, 12)
         stats_lay.setSpacing(8)
 
-        stats_hdr = QLabel("SESSION BREAKDOWN")
-        stats_hdr.setStyleSheet(
-            "font-size: 10px; font-weight: 700; color: #94A3B8; letter-spacing: 0.6px; background: transparent; border: none;"
+        self.stats_hdr = QLabel("Session Breakdown")
+        self.stats_hdr.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
         )
-        stats_lay.addWidget(stats_hdr)
+        stats_lay.addWidget(self.stats_hdr)
 
         chips_row = QHBoxLayout()
         chips_row.setSpacing(8)
-        away_chip, self.away_val_label = _make_stat_well("AWAY", "#FBBF24", t.text_primary)
-        blocked_chip, self.blocked_val_label = _make_stat_well("BLOCKED", "#FDA4AF", t.text_primary)
-        manual_chip, self.manual_val_label = _make_stat_well("MANUAL", "#C4B5FD", t.text_primary)
+        away_chip, self.away_val_label = _make_stat_well("Away", "#FBBF24", t.text_primary)
+        blocked_chip, self.blocked_val_label = _make_stat_well("Blocked", "#FDA4AF", t.text_primary)
+        manual_chip, self.manual_val_label = _make_stat_well("Manual", "#C4B5FD", t.text_primary)
         chips_row.addWidget(away_chip)
         chips_row.addWidget(blocked_chip)
         chips_row.addWidget(manual_chip)
@@ -446,16 +439,16 @@ class MainWindow(QMainWindow):
         hist_lay.setSpacing(8)
 
         hist_hdr = QHBoxLayout()
-        hist_title = QLabel("RECENT SESSIONS")
-        hist_title.setStyleSheet(
-            "font-size: 10px; font-weight: 700; color: #CBD5E1; letter-spacing: 0.6px; background: transparent; border: none;"
+        self.hist_title = QLabel("Recent Sessions")
+        self.hist_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
         )
         self.session_count_lbl = QLabel("0 recorded")
         self.session_count_lbl.setStyleSheet(
-            "font-size: 10px; font-weight: 700; color: #CBD5E1;"
-            "background-color: rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 2px 8px;"
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
         )
-        hist_hdr.addWidget(hist_title)
+        hist_hdr.addWidget(self.hist_title)
         hist_hdr.addWidget(self.session_count_lbl)
         hist_hdr.addStretch()
         hist_lay.addLayout(hist_hdr)
@@ -465,7 +458,7 @@ class MainWindow(QMainWindow):
             f"""
             QListWidget {{
                 background-color: {t.well_bg};
-                border: 1px solid {t.well_border};
+                border: none;
                 border-radius: 12px;
                 padding: 4px;
                 color: {t.text_primary};
@@ -628,8 +621,21 @@ class MainWindow(QMainWindow):
             f"font-size: 10px; color: {t.text_secondary}; border: none; background: transparent;"
         )
         self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border};"
+            f"background-color: {t.well_bg}; border: none;"
             f"border-radius: 12px; color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
+        )
+        self.prev_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
+        )
+        self.stats_hdr.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
+        )
+        self.hist_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
+        )
+        self.session_count_lbl.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
         )
         self.title_lbl.setStyleSheet(
             f"font-size: 20px; font-weight: 800; color: {t.text_primary}; background: transparent;"
@@ -652,7 +658,7 @@ class MainWindow(QMainWindow):
             f"""
             QListWidget {{
                 background-color: {t.well_bg};
-                border: 1px solid {t.well_border};
+                border: none;
                 border-radius: 12px;
                 padding: 4px;
                 color: {t.text_primary};

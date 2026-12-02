@@ -75,19 +75,19 @@ class MiniClockWindow(QWidget):
         self.time_label = QLabel("00:00:00")
         self.time_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            "font-size: 25px; font-weight: 700; color: #e2e2e8;"
+            f"font-size: 25px; font-weight: 700; color: {self._theme.text_primary};"
         )
 
         today_col = QVBoxLayout()
         today_col.setSpacing(0)
         self.today_val = QLabel("0h 00m")
         self.today_val.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.today_val.setStyleSheet("font-size: 12px; font-weight: 700; color: #e2e2e8;")
-        today_cap = QLabel("TODAY")
-        today_cap.setAlignment(Qt.AlignmentFlag.AlignRight)
-        today_cap.setStyleSheet("font-size: 9px; font-weight: 700; color: #8c909f;")
+        self.today_val.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {self._theme.text_primary};")
+        self.today_cap = QLabel("TODAY")
+        self.today_cap.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.today_cap.setStyleSheet(f"font-size: 9px; font-weight: 700; color: {self._theme.text_secondary};")
         today_col.addWidget(self.today_val)
-        today_col.addWidget(today_cap)
+        today_col.addWidget(self.today_cap)
 
         mid_row.addWidget(self.time_label)
         mid_row.addStretch()
@@ -105,7 +105,7 @@ class MiniClockWindow(QWidget):
         self.end_btn.clicked.connect(self.stop_requested.emit)
         self.hint_label = QLabel("Standby")
         self.hint_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.hint_label.setStyleSheet("font-size: 10px; font-weight: 600; color: #8c909f;")
+        self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {self._theme.text_secondary};")
 
         bot_row.addWidget(self.pause_btn)
         bot_row.addWidget(self.lap_btn)
@@ -116,6 +116,7 @@ class MiniClockWindow(QWidget):
 
     def _apply_card_style(self, border_color: str) -> None:
         t = self._theme
+        disabled_fg = "rgba(148, 163, 184, 0.72)" if t.is_dark else "rgba(71, 85, 105, 0.72)"
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
@@ -143,9 +144,16 @@ class MiniClockWindow(QWidget):
                 font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
-            QPushButton:disabled {{ color: {t.text_secondary}; background-color: {t.well_bg}; }}
+            QPushButton:disabled {{ color: {disabled_fg}; background-color: {t.well_bg}; border-color: {t.well_border}; }}
             """
         )
+        if hasattr(self, "time_label"):
+            self.time_label.setStyleSheet(
+                "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+                f"font-size: 25px; font-weight: 700; color: {t.text_primary};"
+            )
+            self.today_val.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_primary};")
+            self.today_cap.setStyleSheet(f"font-size: 9px; font-weight: 700; color: {t.text_secondary};")
 
     def set_theme(self, theme_name: str) -> None:
         self._theme = get_theme(theme_name)

@@ -71,15 +71,25 @@ class SettingsDialog(QDialog):
                 border: 1px solid {t.well_border};
                 border-radius: 10px;
             }}
+            QLabel {{ color: {t.text_primary}; background: transparent; }}
             QLabel#sectionHdr {{
                 color: {t.accent_light};
                 font-size: 11px;
                 font-weight: 700;
-                letter-spacing: 0.6px;
                 background: transparent;
             }}
             QLabel#muted {{ color: {t.text_secondary}; font-size: 11px; background: transparent; }}
             QCheckBox {{ color: {t.text_primary}; font-size: 12px; font-weight: 600; background: transparent; }}
+            QCheckBox::indicator {{
+                width: 15px; height: 15px;
+                border-radius: 4px;
+                border: 1px solid {t.card_border};
+                background-color: {t.well_bg};
+            }}
+            QCheckBox::indicator:checked {{
+                background-color: {t.accent_dark};
+                border-color: {t.accent_border};
+            }}
             QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
                 background-color: {t.well_bg};
                 color: {t.text_primary};
@@ -112,12 +122,10 @@ class SettingsDialog(QDialog):
         outer.setContentsMargins(16, 14, 16, 14)
         outer.setSpacing(10)
 
+        t = get_theme(config.theme)
         title = QLabel("Settings & Detection Preferences")
-        title.setStyleSheet("font-size: 17px; font-weight: 700; color: #e2e2e8;")
-        sub = QLabel("Configure AI vision, calibration, Pomodoro, photo audit, and blocklists")
-        sub.setObjectName("muted")
+        title.setStyleSheet(f"font-size: 17px; font-weight: 700; color: {t.text_primary};")
         outer.addWidget(title)
-        outer.addWidget(sub)
 
         tabs = QTabWidget()
         tabs.addTab(self._build_ai_goals_tab(config), "AI && Goals")
@@ -150,7 +158,7 @@ class SettingsDialog(QDialog):
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(10)
 
-        sec1 = QLabel("01. AI VISION & CALIBRATION")
+        sec1 = QLabel("AI Vision & Calibration")
         sec1.setObjectName("sectionHdr")
         root.addWidget(sec1)
 
@@ -232,7 +240,7 @@ class SettingsDialog(QDialog):
         vlm_row.addWidget(self.vlm_model_edit)
         root.addLayout(vlm_row)
 
-        sec_focus = QLabel("02. GOALS, POMODORO & STUDY PHOTO AUDIT")
+        sec_focus = QLabel("Goals, Pomodoro & Study Photo Audit")
         sec_focus.setObjectName("sectionHdr")
         root.addWidget(sec_focus)
 
@@ -299,7 +307,7 @@ class SettingsDialog(QDialog):
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(12)
 
-        sec2 = QLabel("03. FOCUS PROFILES & DISTRACTION BLOCKING")
+        sec2 = QLabel("Focus Profiles & Distraction Blocking")
         sec2.setObjectName("sectionHdr")
         root.addWidget(sec2)
 
