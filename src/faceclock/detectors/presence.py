@@ -98,7 +98,7 @@ class FacePresenceDetector:
                     model=str(self.yunet_path),
                     config="",
                     input_size=(320, 240),
-                    score_threshold=0.55,
+                    score_threshold=0.65,
                     nms_threshold=0.3,
                     top_k=5,
                 )
@@ -114,9 +114,9 @@ class FacePresenceDetector:
                 base_options=mp.tasks.BaseOptions(model_asset_path=str(self.model_path)),
                 running_mode=mp.tasks.vision.RunningMode.VIDEO,
                 num_faces=1,
-                min_face_detection_confidence=0.35,
-                min_face_presence_confidence=0.35,
-                min_tracking_confidence=0.35,
+                min_face_detection_confidence=0.55,
+                min_face_presence_confidence=0.55,
+                min_tracking_confidence=0.50,
             )
             self._landmarker = mp.tasks.vision.FaceLandmarker.create_from_options(options)
         except Exception:

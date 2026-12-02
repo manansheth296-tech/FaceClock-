@@ -114,6 +114,15 @@ class PresenceWorker(QThread):
             cap.release()
         return None
 
+    def _is_valid_frame(self, ok: bool, frame: np.ndarray | None) -> bool:
+        """Return False for failed reads or solid-black/dead virtual camera frames."""
+        if not ok or frame is None or frame.size == 0:
+            return False
+        # Disconnected Windows Virtual Cameras often emit solid black/uniform frames
+        if int(frame.max()) < 12 or float(np.std(frame)) < 2.0:
+            return False
+        return True
+
     def _connect_with_timeout(
         self, index: int, timeout_seconds: float
     ) -> tuple[cv2.VideoCapture | None, np.ndarray | None]:
@@ -124,7 +133,7 @@ class PresenceWorker(QThread):
                 cap = self._open_camera(index)
             if cap is not None:
                 ok, frame = cap.read()
-                if ok and frame is not None and frame.size > 0:
+                if self._is_valid_frame(ok, frame):
                     return cap, frame
             time.sleep(0.2)
         if cap is not None:
@@ -186,7 +195,7 @@ class PresenceWorker(QThread):
                 else:
                     ok, frame = cap.read()
 
-                if not ok or frame is None or frame.size == 0:
+                if not self._is_valid_frame(ok, frame):
                     now_t = time.monotonic()
                     if failed_since is None:
                         failed_since = now_t

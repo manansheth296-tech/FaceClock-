@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import StudyController, format_duration
 from faceclock.storage.database import DailyStudyStat, StudySnapshotRecord
-from faceclock.ui.glass_theme import enable_windows_acrylic
+from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme
 
 
 class WeeklyBarChart(QWidget):
@@ -102,44 +102,47 @@ class InsightsDialog(QDialog):
     def __init__(self, controller: StudyController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
+        t = get_theme(controller.config.theme)
+        self._theme = t
         self.setWindowTitle("FaceClock Insights & Study Photos")
         self.resize(680, 560)
         self.setStyleSheet(
-            """
-            QDialog { background-color: rgba(16, 20, 28, 232); color: #F1F5F9; font-family: 'Segoe UI', sans-serif; }
-            QTabWidget::pane {
-                background-color: rgba(255, 255, 255, 0.05);
-                border: 1px solid rgba(255, 255, 255, 0.14);
+            f"""
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
+            QTabWidget::pane {{
+                background-color: {t.card_top};
+                border: 1px solid {t.card_border};
                 border-radius: 12px;
-            }
-            QTabBar::tab {
-                background-color: rgba(255, 255, 255, 0.04);
-                color: #94A3B8;
+            }}
+            QTabBar::tab {{
+                background-color: {t.well_bg};
+                color: {t.text_secondary};
                 padding: 8px 16px;
                 border-top-left-radius: 8px;
                 border-top-right-radius: 8px;
                 margin-right: 4px;
                 font-weight: 600;
-            }
-            QTabBar::tab:selected {
-                background-color: rgba(255, 255, 255, 0.12);
-                color: #34D399;
-            }
-            QPushButton {
-                background-color: rgba(255, 255, 255, 0.09);
-                color: #F1F5F9;
-                border: 1px solid rgba(255, 255, 255, 0.16);
+            }}
+            QTabBar::tab:selected {{
+                background-color: {t.accent_tint_bg};
+                color: {t.accent_light};
+                border: 1px solid {t.accent_tint_border};
+            }}
+            QPushButton {{
+                background-color: {t.btn_bg};
+                color: {t.text_primary};
+                border: 1px solid {t.btn_border};
                 border-radius: 10px;
                 padding: 7px 14px;
                 font-weight: 600;
-            }
-            QPushButton:hover { background-color: rgba(255, 255, 255, 0.16); }
+            }}
+            QPushButton:hover {{ background-color: {t.btn_hover}; }}
             """
         )
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()))
+        enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)

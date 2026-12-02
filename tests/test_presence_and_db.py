@@ -107,3 +107,16 @@ def test_session_database_save_and_today_total(tmp_path: Path) -> None:
         assert "| 1 | Coding |" in md_out.read_text(encoding="utf-8")
     finally:
         db.close()
+
+
+def test_presence_worker_is_valid_frame() -> None:
+    from faceclock.core.controller import PresenceWorker
+
+    black = np.zeros((480, 640, 3), dtype=np.uint8)
+    assert PresenceWorker._is_valid_frame(None, True, black) is False  # type: ignore[arg-type]
+    assert PresenceWorker._is_valid_frame(None, False, black) is False  # type: ignore[arg-type]
+    assert PresenceWorker._is_valid_frame(None, True, None) is False  # type: ignore[arg-type]
+
+    rng = np.random.default_rng(42)
+    textured = rng.integers(20, 220, size=(480, 640, 3), dtype=np.uint8)
+    assert PresenceWorker._is_valid_frame(None, True, textured) is True  # type: ignore[arg-type]

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
-from faceclock.ui.glass_theme import enable_windows_acrylic
+from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme
 
 
 def _format_short_hm(seconds: float) -> str:
@@ -32,7 +32,7 @@ class MiniClockWindow(QWidget):
     stop_requested = Signal()
     time_stop_requested = Signal()
 
-    def __init__(self, always_on_top: bool = True) -> None:
+    def __init__(self, always_on_top: bool = True, theme_name: str = "Midnight Glass") -> None:
         super().__init__()
         self.setWindowTitle("FaceClock Mini")
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window
@@ -42,41 +42,14 @@ class MiniClockWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(288, 116)
         self._drag_pos: QPoint | None = None
+        self._theme = get_theme(theme_name)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
 
         self.card = QFrame()
         self.card.setObjectName("miniCard")
-        self.card.setStyleSheet(
-            """
-            QFrame#miniCard {
-                background: qlineargradient(
-                    x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(28, 34, 46, 224),
-                    stop:1 rgba(16, 20, 28, 230)
-                );
-                border: 1px solid rgba(255, 255, 255, 0.16);
-                border-radius: 14px;
-            }
-            QLabel {
-                background: transparent;
-                border: none;
-                font-family: 'Segoe UI', sans-serif;
-            }
-            QPushButton {
-                background-color: rgba(255, 255, 255, 0.09);
-                color: #F1F5F9;
-                border: 1px solid rgba(255, 255, 255, 0.14);
-                border-radius: 7px;
-                padding: 3px 9px;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            QPushButton:hover { background-color: rgba(255, 255, 255, 0.16); }
-            QPushButton:disabled { color: rgba(148, 163, 184, 0.45); background-color: rgba(255, 255, 255, 0.03); }
-            """
-        )
+        self._apply_card_style(self._theme.card_border)
         outer.addWidget(self.card)
 
         layout = QVBoxLayout(self.card)
@@ -141,9 +114,48 @@ class MiniClockWindow(QWidget):
         bot_row.addWidget(self.hint_label)
         layout.addLayout(bot_row)
 
+    def _apply_card_style(self, border_color: str) -> None:
+        t = self._theme
+        self.card.setStyleSheet(
+            f"""
+            QFrame#miniCard {{
+                background: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {t.card_top},
+                    stop:1 {t.card_bot}
+                );
+                border: 1px solid {border_color};
+                border-radius: 14px;
+            }}
+            QLabel {{
+                background: transparent;
+                border: none;
+                color: {t.text_primary};
+                font-family: 'Segoe UI', sans-serif;
+            }}
+            QPushButton {{
+                background-color: {t.btn_bg};
+                color: {t.text_primary};
+                border: 1px solid {t.btn_border};
+                border-radius: 7px;
+                padding: 3px 9px;
+                font-size: 11px;
+                font-weight: 600;
+            }}
+            QPushButton:hover {{ background-color: {t.btn_hover}; }}
+            QPushButton:disabled {{ color: {t.text_secondary}; background-color: {t.well_bg}; }}
+            """
+        )
+
+    def set_theme(self, theme_name: str) -> None:
+        self._theme = get_theme(theme_name)
+        self._apply_card_style(self._theme.card_border)
+        if self.isVisible():
+            enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
+
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()))
+        enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -175,35 +187,9 @@ class MiniClockWindow(QWidget):
             StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD", "Manual halt", "rgba(196, 181, 253, 0.55)"),
         }
         text, color, hint, border_color = status_map[snap.state]
-        self.card.setStyleSheet(
-            f"""
-            QFrame#miniCard {{
-                background: qlineargradient(
-                    x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(28, 34, 46, 224),
-                    stop:1 rgba(16, 20, 28, 230)
-                );
-                border: 1px solid {border_color};
-                border-radius: 14px;
-            }}
-            QLabel {{
-                background: transparent;
-                border: none;
-                font-family: 'Segoe UI', sans-serif;
-            }}
-            QPushButton {{
-                background-color: rgba(255, 255, 255, 0.09);
-                color: #F1F5F9;
-                border: 1px solid rgba(255, 255, 255, 0.14);
-                border-radius: 7px;
-                padding: 3px 9px;
-                font-size: 11px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{ background-color: rgba(255, 255, 255, 0.16); }}
-            QPushButton:disabled {{ color: rgba(148, 163, 184, 0.45); background-color: rgba(255, 255, 255, 0.03); }}
-            """
-        )
+        if snap.state == StudyState.IDLE:
+            border_color = self._theme.card_border
+        self._apply_card_style(border_color)
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {color};")
         stops_cnt = len(snap.time_stops)
