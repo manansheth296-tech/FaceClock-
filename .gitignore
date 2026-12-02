@@ -3,6 +3,7 @@ __pycache__/
 *.py[oc]
 build/
 dist/
+dist_out/
 wheels/
 *.egg-info
 

@@ -1,11 +1,15 @@
-"""Ambie-inspired multi-track ambient soundscape mixer view for FaceClock Studio."""
+"""Ambie-inspired multi-track ambient soundscape mixer with floating artwork cards."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
+    QGraphicsDropShadowEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -16,36 +20,85 @@ from PySide6.QtWidgets import (
 )
 
 from faceclock.audio.ambient_mixer import SOUNDSCAPES, AmbientMixer, SoundscapeTrack
+from faceclock.audio.sound_generator import resolve_images_dir
 from faceclock.core.controller import format_duration
 from faceclock.ui.glass_theme import get_theme
 
 
+def _rounded_cover_pixmap(path: Path, width: int, height: int, radius: float = 12.0) -> QPixmap:
+    src = QPixmap(str(path))
+    if src.isNull():
+        return QPixmap()
+    scaled = src.scaled(
+        width,
+        height,
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    x_off = max(0, (scaled.width() - width) // 2)
+    y_off = max(0, (scaled.height() - height) // 2)
+    cropped = scaled.copy(x_off, y_off, width, height)
+
+    out = QPixmap(width, height)
+    out.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
+    painter.setClipPath(clip)
+    painter.drawPixmap(0, 0, cropped)
+    painter.end()
+    return out
+
+
 class SoundTile(QFrame):
-    """Individual ambient sound tile with play toggle and volume slider."""
+    """Floating ambient sound card with 16:9 cover artwork, play toggle, and volume slider."""
 
     def __init__(
         self,
         track: SoundscapeTrack,
         mixer: AmbientMixer,
+        images_dir: Path,
         theme_name: str,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.track = track
         self.mixer = mixer
+        self._images_dir = images_dir
         self._theme = get_theme(theme_name)
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(10)
+        self._shadow = QGraphicsDropShadowEffect(self)
+        self._shadow.setBlurRadius(26)
+        self._shadow.setOffset(0, 8)
+        self._shadow.setColor(QColor(0, 0, 0, 95))
+        self.setGraphicsEffect(self._shadow)
 
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(9)
+
+        # Cover artwork
+        self.cover_lbl = QLabel()
+        self.cover_lbl.setFixedHeight(104)
+        self.cover_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cover_lbl.setStyleSheet("background: transparent; border: none;")
+        img_path = images_dir / track.image_name
+        if img_path.exists():
+            pix = _rounded_cover_pixmap(img_path, 340, 104, radius=11.0)
+            if not pix.isNull():
+                self.cover_lbl.setPixmap(pix)
+                self.cover_lbl.setScaledContents(True)
+        lay.addWidget(self.cover_lbl)
+
+        # Title + Play button
         top = QHBoxLayout()
-        top.setSpacing(8)
+        top.setSpacing(6)
         self.dot = QLabel("●")
-        self.dot.setFixedWidth(14)
+        self.dot.setFixedWidth(12)
         self.title_lbl = QLabel(track.title)
         self.toggle_btn = QPushButton("Play")
-        self.toggle_btn.setFixedHeight(28)
+        self.toggle_btn.setFixedHeight(26)
         self.toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_btn.clicked.connect(self._on_toggle)
         top.addWidget(self.dot)
@@ -57,6 +110,7 @@ class SoundTile(QFrame):
         self.sub_lbl = QLabel(track.subtitle)
         lay.addWidget(self.sub_lbl)
 
+        # Per-track volume slider
         vol_row = QHBoxLayout()
         vol_row.setSpacing(8)
         self.vol_lbl = QLabel("65%")
@@ -86,15 +140,27 @@ class SoundTile(QFrame):
         t = self._theme
         playing = self.mixer.is_playing(self.track.track_id)
         border = self.track.accent if playing else t.card_border
-        bg = t.card_top if playing else t.well_bg
+        bg = t.card_top if playing else t.card_bot
+
+        if playing:
+            glow = QColor(self.track.accent)
+            glow.setAlpha(110 if t.is_dark else 85)
+            self._shadow.setColor(glow)
+            self._shadow.setBlurRadius(34)
+            self._shadow.setOffset(0, 11)
+        else:
+            self._shadow.setColor(QColor(0, 0, 0, 105 if t.is_dark else 36))
+            self._shadow.setBlurRadius(24)
+            self._shadow.setOffset(0, 8)
+
         self.setStyleSheet(
             f"SoundTile {{ background-color: {bg}; border: 1px solid {border}; border-radius: 16px; }}"
         )
         self.dot.setStyleSheet(
-            f"font-size: 12px; color: {self.track.accent if playing else t.text_secondary}; background: transparent;"
+            f"font-size: 11px; color: {self.track.accent if playing else t.text_secondary}; background: transparent;"
         )
         self.title_lbl.setStyleSheet(
-            f"font-size: 14px; font-weight: 700; color: {t.text_primary}; background: transparent;"
+            f"font-size: 13px; font-weight: 700; color: {t.text_primary}; background: transparent;"
         )
         self.sub_lbl.setStyleSheet(
             f"font-size: 11px; color: {t.text_secondary}; background: transparent;"
@@ -106,11 +172,11 @@ class SoundTile(QFrame):
         self.toggle_btn.setText("Playing" if playing else "Play")
         if playing:
             self.toggle_btn.setStyleSheet(
-                f"background-color: {self.track.accent}; color: #0B111B; border: none; border-radius: 8px; padding: 4px 12px; font-weight: 700; font-size: 11px;"
+                f"background-color: {self.track.accent}; color: #0B111B; border: none; border-radius: 8px; padding: 3px 12px; font-weight: 700; font-size: 11px;"
             )
         else:
             self.toggle_btn.setStyleSheet(
-                f"background-color: {t.btn_bg}; color: {t.text_primary}; border: 1px solid {t.btn_border}; border-radius: 8px; padding: 4px 12px; font-weight: 600; font-size: 11px;"
+                f"background-color: {t.btn_bg}; color: {t.text_primary}; border: 1px solid {t.btn_border}; border-radius: 8px; padding: 3px 12px; font-weight: 600; font-size: 11px;"
             )
 
 
@@ -121,13 +187,13 @@ class AmbientView(QWidget):
         super().__init__(parent)
         self.mixer = mixer
         self._theme = get_theme(theme_name)
+        self._images_dir = resolve_images_dir()
         self._tiles: list[SoundTile] = []
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(14)
+        root.setSpacing(12)
 
-        # Header + Mix Timer + Master Volume
         hdr = QHBoxLayout()
         hdr.setSpacing(10)
         self.title_lbl = QLabel("Ambient Mixer")
@@ -169,24 +235,21 @@ class AmbientView(QWidget):
         hdr.addWidget(self.stop_all_btn)
         root.addLayout(hdr)
 
-        # Subtitle
-        self.sub_lbl = QLabel("Layer multiple sounds together — each tile mixes independently with your study session.")
+        self.sub_lbl = QLabel("Layer multiple natural soundscapes together — each floating card mixes independently.")
         self.sub_lbl.setStyleSheet(f"font-size: 12px; color: {self._theme.text_secondary};")
         root.addWidget(self.sub_lbl)
 
-        # 3x2 Sound Tiles Grid inside a stageSurface
-        stage = QFrame()
-        stage.setObjectName("stageSurface")
-        grid = QGridLayout(stage)
-        grid.setContentsMargins(16, 16, 16, 16)
-        grid.setSpacing(12)
+        # Floating 3x2 grid directly on the studio canvas so drop shadows pop
+        grid = QGridLayout()
+        grid.setContentsMargins(4, 6, 4, 8)
+        grid.setSpacing(16)
 
         for idx, track in enumerate(SOUNDSCAPES):
-            tile = SoundTile(track, mixer, theme_name, self)
+            tile = SoundTile(track, mixer, self._images_dir, theme_name, self)
             self._tiles.append(tile)
             grid.addWidget(tile, idx // 3, idx % 3)
 
-        root.addWidget(stage, stretch=1)
+        root.addLayout(grid, stretch=1)
 
         mixer.state_changed.connect(self._refresh_tiles)
         mixer.timer_updated.connect(self._on_timer_updated)

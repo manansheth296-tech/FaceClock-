@@ -1,11 +1,11 @@
-"""Multi-track Ambie-style soundscape mixer + wake-up alarm player."""
+"""Multi-track Ambie-style soundscape mixer using QMediaPlayer + QAudioOutput."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
-from PySide6.QtMultimedia import QSoundEffect
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QSoundEffect
 
 from faceclock.audio.sound_generator import ensure_all_sounds
 
@@ -17,40 +17,51 @@ class SoundscapeTrack:
     subtitle: str
     accent: str
     filename: str
+    image_name: str
 
 
 SOUNDSCAPES: tuple[SoundscapeTrack, ...] = (
-    SoundscapeTrack("white_noise", "White Noise", "Velvety focus mask", "#38BDF8", "white_noise.wav"),
-    SoundscapeTrack("ocean_pier", "Ocean & Pier", "Rolling waves & pier lap", "#2DD4BF", "ocean_pier.wav"),
-    SoundscapeTrack("fireplace", "Fireplace", "Warm hearth & crackles", "#F59E0B", "fireplace.wav"),
-    SoundscapeTrack("library", "Book Library", "Quiet room & page turns", "#A78BFA", "library.wav"),
-    SoundscapeTrack("coffee_shop", "Coffee Shop", "Soft café murmur & clinks", "#FB7185", "coffee_shop.wav"),
-    SoundscapeTrack("rain", "Gentle Rain", "Steady roof rainfall", "#60A5FA", "rain.wav"),
+    SoundscapeTrack("focus_mask", "Deep Focus Mask", "Velvety warm brown noise", "#38BDF8", "focus_mask.wav", "focus_mask.jpg"),
+    SoundscapeTrack("ocean_pier", "Ocean & Pier", "Rolling waves & pier lap", "#2DD4BF", "ocean_pier.ogg", "ocean_pier.jpg"),
+    SoundscapeTrack("fireplace", "Fireplace", "Warm hearth & wood crackles", "#F59E0B", "fireplace.ogg", "fireplace.jpg"),
+    SoundscapeTrack("library", "Book Library", "Quiet study room & distant rain", "#A78BFA", "library.wav", "library.jpg"),
+    SoundscapeTrack("coffee_shop", "Coffee Shop", "Warm café murmur & ambience", "#FB7185", "coffee_shop.ogg", "coffee_shop.jpg"),
+    SoundscapeTrack("rain", "Gentle Rain", "Natural steady rainfall", "#60A5FA", "rain.ogg", "rain.jpg"),
 )
 
 
 class AmbientMixer(QObject):
-    """Plays multiple ambient soundscape loops simultaneously with per-track volume & timer."""
+    """Plays multiple real field-recording & studio soundscapes simultaneously."""
 
     state_changed = Signal()
-    timer_updated = Signal(int, int)  # (elapsed_seconds, remaining_countdown_seconds)
+    timer_updated = Signal(int, int)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._sounds_dir = ensure_all_sounds()
         self._master_volume = 0.75
-        self._effects: dict[str, QSoundEffect] = {}
+        self._players: dict[str, QMediaPlayer] = {}
+        self._outputs: dict[str, QAudioOutput] = {}
         self._volumes: dict[str, float] = {}
         self._playing: set[str] = set()
 
         for track in SOUNDSCAPES:
-            eff = QSoundEffect(self)
-            eff.setSource(QUrl.fromLocalFile(str(self._sounds_dir / track.filename)))
-            eff.setLoopCount(int(QSoundEffect.Loop.Infinite.value))
+            player = QMediaPlayer(self)
+            out = QAudioOutput(self)
+            player.setAudioOutput(out)
+            path = self._sounds_dir / track.filename
+            if not path.exists():
+                # Fallback to .wav if .ogg is missing
+                alt = path.with_suffix(".wav")
+                if alt.exists():
+                    path = alt
+            player.setSource(QUrl.fromLocalFile(str(path)))
+            player.setLoops(QMediaPlayer.Loops.Infinite)
             vol = 0.65
             self._volumes[track.track_id] = vol
-            eff.setVolume(vol * self._master_volume)
-            self._effects[track.track_id] = eff
+            out.setVolume(vol * self._master_volume)
+            self._players[track.track_id] = player
+            self._outputs[track.track_id] = out
 
         self._wakeup_effect = QSoundEffect(self)
         self._wakeup_effect.setSource(QUrl.fromLocalFile(str(self._sounds_dir / "wakeup_alarm.wav")))
@@ -78,16 +89,17 @@ class AmbientMixer(QObject):
         return self._volumes.get(track_id, 0.65)
 
     def toggle_track(self, track_id: str) -> bool:
-        eff = self._effects.get(track_id)
-        if eff is None:
+        player = self._players.get(track_id)
+        out = self._outputs.get(track_id)
+        if player is None or out is None:
             return False
         if track_id in self._playing:
-            eff.stop()
+            player.stop()
             self._playing.discard(track_id)
             playing = False
         else:
-            eff.setVolume(self._volumes[track_id] * self._master_volume)
-            eff.play()
+            out.setVolume(self._volumes[track_id] * self._master_volume)
+            player.play()
             self._playing.add(track_id)
             playing = True
         self.state_changed.emit()
@@ -96,14 +108,14 @@ class AmbientMixer(QObject):
     def set_track_volume(self, track_id: str, volume: float) -> None:
         v = max(0.0, min(1.0, volume))
         self._volumes[track_id] = v
-        eff = self._effects.get(track_id)
-        if eff is not None:
-            eff.setVolume(v * self._master_volume)
+        out = self._outputs.get(track_id)
+        if out is not None:
+            out.setVolume(v * self._master_volume)
 
     def set_master_volume(self, volume: float) -> None:
         self._master_volume = max(0.0, min(1.0, volume))
-        for tid, eff in self._effects.items():
-            eff.setVolume(self._volumes[tid] * self._master_volume)
+        for tid, out in self._outputs.items():
+            out.setVolume(self._volumes[tid] * self._master_volume)
 
     def set_sleep_timer(self, minutes: int) -> None:
         self._countdown_seconds = max(0, minutes * 60)
@@ -111,7 +123,7 @@ class AmbientMixer(QObject):
 
     def stop_all(self) -> None:
         for tid in list(self._playing):
-            self._effects[tid].stop()
+            self._players[tid].stop()
         self._playing.clear()
         self._countdown_seconds = 0
         self.state_changed.emit()
