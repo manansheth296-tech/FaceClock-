@@ -29,7 +29,7 @@ class PhoneDetector:
     def __init__(
         self,
         model_path: Path = DEFAULT_YOLO_PATH,
-        conf_threshold: float = 0.35,
+        conf_threshold: float = 0.28,
     ) -> None:
         self.model_path = model_path
         self.conf_threshold = conf_threshold
@@ -37,6 +37,8 @@ class PhoneDetector:
         if self.model_path.exists():
             try:
                 self._net = cv2.dnn.readNetFromONNX(str(self.model_path))
+                self._net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+                self._net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
             except Exception:
                 self._net = None
 
@@ -74,6 +76,8 @@ class PhoneDetector:
         y = max(0, int((cy - bh * 0.5) * sy))
         box_w = max(1, int(bw * sx))
         box_h = max(1, int(bh * sy))
+        if box_w < 14 or box_h < 14:
+            return PhoneDetectionResult(phone_detected=False, confidence=best_conf)
 
         return PhoneDetectionResult(
             phone_detected=True,

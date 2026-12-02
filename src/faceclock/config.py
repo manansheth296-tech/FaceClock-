@@ -76,10 +76,12 @@ class AppConfig:
     max_pitch_up_degrees: float = 25.0
     min_pitch_down_degrees: float = -35.0
     min_eye_aspect_ratio: float = 0.14
+    enable_eye_wakeup_alarm: bool = True
+    eye_closed_alarm_seconds: float = 20.0
 
     # Dedicated fast YOLO phone detector
     enable_phone_detector: bool = True
-    phone_confidence_threshold: float = 0.35
+    phone_confidence_threshold: float = 0.28
 
     # Optional local GPU VLM check (e.g. Ollama moondream on RTX 3050)
     enable_vlm_check: bool = False

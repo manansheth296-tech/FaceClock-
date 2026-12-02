@@ -38,6 +38,7 @@ class PresenceResult:
     yaw: float | None = None
     pitch: float | None = None
     ear: float | None = None
+    eyes_closed: bool = False
     annotated_frame: np.ndarray | None = None
 
 
@@ -58,7 +59,8 @@ def evaluate_head_pose(
     if pitch < min_pitch_down_degrees:
         return False, f"Looking too far down (pitch {pitch:.0f}°)"
     if ear is not None and ear < min_ear:
-        return False, "Eyes closed / drowsy"
+        # Do NOT pause on closed eyes; instead trigger the wake-up alarm if sustained.
+        return True, "Eyes closed (wake-up monitor)"
     return True, "Studying (attentive)"
 
 
@@ -251,6 +253,7 @@ class FacePresenceDetector:
             yaw=yaw,
             pitch=pitch,
             ear=ear,
+            eyes_closed=(ear < self.min_eye_aspect_ratio),
             annotated_frame=out_frame,
         )
 

@@ -8,6 +8,7 @@ uv run pyinstaller `
     --onedir `
     --name FaceClock `
     --add-data "models;models" `
+    --add-data "assets;assets" `
     --collect-all mediapipe `
     --collect-data cv2 `
     src/faceclock/main.py

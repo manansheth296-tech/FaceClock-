@@ -29,10 +29,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from faceclock.audio.ambient_mixer import AmbientMixer
 from faceclock.config import AppConfig
 from faceclock.core.controller import StudyController, UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
 from faceclock.storage.database import StudySessionRecord
+from faceclock.ui.ambient_view import AmbientView
 from faceclock.ui.glass_theme import THEMES, UITheme, build_studio_qss, enable_windows_acrylic, get_theme
 from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
@@ -176,12 +178,15 @@ class MainWindow(QMainWindow):
         content_lay.setSpacing(12)
 
         self.stack = QStackedWidget()
+        self.ambient_mixer = AmbientMixer(self)
         self.studio_page = self._build_studio_page()
+        self.ambient_view = AmbientView(self.ambient_mixer, controller.config.theme, self)
         self.insights_view = InsightsView(self.controller)
         self.settings_view = SettingsView(self.controller.config, embedded=True)
         self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
 
         self.stack.addWidget(self.studio_page)
+        self.stack.addWidget(self.ambient_view)
         self.stack.addWidget(self.insights_view)
         self.stack.addWidget(self.settings_view)
         content_lay.addWidget(self.stack, stretch=1)
@@ -201,6 +206,7 @@ class MainWindow(QMainWindow):
         self.controller.distraction_nudge.connect(self._show_tray_alert)
         self.controller.ollama_status_changed.connect(self._on_ollama_status)
         self.controller.target_stop_reached.connect(self._show_tray_alert)
+        self.controller.eye_wakeup_triggered.connect(self._on_eye_wakeup)
 
         self._setup_tray()
         self._register_global_hotkey()
@@ -233,7 +239,7 @@ class MainWindow(QMainWindow):
         lay.addSpacing(8)
 
         self.nav_buttons: list[QPushButton] = []
-        for idx, label in enumerate(("Focus Studio", "Insights && Audit", "Preferences")):
+        for idx, label in enumerate(("Focus Studio", "Ambient Mixer", "Insights && Audit", "Preferences")):
             btn = QPushButton(label)
             btn.setObjectName("navBtn")
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -518,7 +524,7 @@ class MainWindow(QMainWindow):
             btn.setProperty("active", "true" if i == index else "false")
             btn.style().unpolish(btn)
             btn.style().polish(btn)
-        if index == 1:
+        if index == 2:
             self.insights_view.refresh()
 
     def _on_quick_theme_changed(self, theme_name: str) -> None:
@@ -543,6 +549,7 @@ class MainWindow(QMainWindow):
         enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
         self.mini_window.set_theme(theme_name)
         self.setStyleSheet(build_studio_qss(theme_name))
+        self.ambient_view.apply_theme(theme_name)
         self.insights_view.apply_theme(theme_name)
         self.settings_view.apply_theme(theme_name)
 
@@ -655,6 +662,10 @@ class MainWindow(QMainWindow):
     def _show_tray_alert(self, msg: str) -> None:
         if self.tray_icon.isVisible():
             self.tray_icon.showMessage("FaceClock", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
+
+    def _on_eye_wakeup(self, msg: str) -> None:
+        self.ambient_mixer.trigger_wakeup_alarm()
+        self._show_tray_alert(msg)
 
     def _on_pause_resume(self) -> None:
         if self.controller.machine.state == StudyState.PAUSED_MANUAL:
@@ -802,6 +813,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self.tray_icon.hide()
+        self.ambient_mixer.stop_all()
         self.mini_window.close()
         self.controller.shutdown()
         super().closeEvent(event)

@@ -180,6 +180,20 @@ class SettingsView(QWidget):
         self.phone_chk.setChecked(config.enable_phone_detector)
         root.addWidget(self.phone_chk)
 
+        eye_row = QHBoxLayout()
+        self.eye_alarm_chk = QCheckBox("Wake-up sound when eyes stay closed (no pause)")
+        self.eye_alarm_chk.setChecked(config.enable_eye_wakeup_alarm)
+        eye_lbl = QLabel("After:")
+        self.eye_alarm_spin = QSpinBox()
+        self.eye_alarm_spin.setRange(5, 300)
+        self.eye_alarm_spin.setSuffix(" s")
+        self.eye_alarm_spin.setValue(int(config.eye_closed_alarm_seconds))
+        eye_row.addWidget(self.eye_alarm_chk)
+        eye_row.addStretch()
+        eye_row.addWidget(eye_lbl)
+        eye_row.addWidget(self.eye_alarm_spin)
+        root.addLayout(eye_row)
+
         vlm_row = QHBoxLayout()
         self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
         self.vlm_chk.setChecked(config.enable_vlm_check)
@@ -366,6 +380,8 @@ class SettingsView(QWidget):
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
         self.phone_chk.setChecked(True)
+        self.eye_alarm_chk.setChecked(True)
+        self.eye_alarm_spin.setValue(20)
         self.all_windows_chk.setChecked(False)
         self.vlm_chk.setChecked(False)
         self.vlm_model_edit.setText("moondream")
@@ -401,6 +417,8 @@ class SettingsView(QWidget):
             return_confirm_seconds=self.return_spin.value(),
             auto_start_when_seated=self.auto_start_chk.isChecked(),
             enable_phone_detector=self.phone_chk.isChecked(),
+            enable_eye_wakeup_alarm=self.eye_alarm_chk.isChecked(),
+            eye_closed_alarm_seconds=float(self.eye_alarm_spin.value()),
             check_all_visible_windows=self.all_windows_chk.isChecked(),
             enable_vlm_check=self.vlm_chk.isChecked(),
             vlm_model=self.vlm_model_edit.text().strip() or "moondream",

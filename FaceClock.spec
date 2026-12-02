@@ -2,7 +2,7 @@
 from PyInstaller.utils.hooks import collect_data_files
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('models', 'models')]
+datas = [('models', 'models'), ('assets', 'assets')]
 binaries = []
 hiddenimports = []
 datas += collect_data_files('cv2')

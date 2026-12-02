@@ -77,6 +77,7 @@ class PresenceWorker(QThread):
 
     presence_updated = Signal(bool, str, object)
     calibration_updated = Signal(object, object, object)
+    eyes_closed_updated = Signal(bool)
     frame_captured = Signal(object)
 
     def __init__(self, config: AppConfig, parent: QObject | None = None) -> None:
@@ -185,6 +186,7 @@ class PresenceWorker(QThread):
             last_reason = "Starting..."
             last_phone_box: tuple[int, int, int, int] | None = None
             last_phone_conf = 0.0
+            phone_hold_ticks = 0
             pending_frame = first_frame
             failed_since: float | None = None
 
@@ -239,12 +241,7 @@ class PresenceWorker(QThread):
                     last_is_studying = result.is_studying
                     last_reason = result.reason
                     self.calibration_updated.emit(result.yaw, result.pitch, result.ear)
-
-                    # Fast YOLOv8n phone check every ~0.5s (every 6th frame)
-                    if phone_detector is not None and phone_detector.available and frame_idx % 6 == 1:
-                        p_res = phone_detector.detect_phone(frame)
-                        last_phone_box = p_res.box if p_res.phone_detected else None
-                        last_phone_conf = p_res.confidence
+                    self.eyes_closed_updated.emit(result.eyes_closed)
 
                     if last_phone_box is not None:
                         last_is_studying = False
@@ -283,6 +280,18 @@ class PresenceWorker(QThread):
                             2,
                         )
                 else:
+                    # Interleave YOLOv8n phone check on even frames (~every 4th frame) for 2x faster response
+                    if phone_detector is not None and phone_detector.available and frame_idx % 4 == 2:
+                        p_res = phone_detector.detect_phone(frame)
+                        if p_res.phone_detected:
+                            last_phone_box = p_res.box
+                            last_phone_conf = p_res.confidence
+                            phone_hold_ticks = 2
+                        elif phone_hold_ticks > 0:
+                            phone_hold_ticks -= 1
+                        else:
+                            last_phone_box = None
+                            last_phone_conf = 0.0
                     display_bgr = frame
 
                 q_image = None
@@ -363,6 +372,7 @@ class StudyController(QObject):
     distraction_nudge = Signal(str)
     ollama_status_changed = Signal(str)
     target_stop_reached = Signal(str)
+    eye_wakeup_triggered = Signal(str)
 
     def __init__(
         self,
@@ -393,6 +403,9 @@ class StudyController(QObject):
         self._blocked_since: float | None = None
         self._nudge_sent_for_block = False
         self._seated_since: float | None = None
+        self._eyes_closed = False
+        self._eyes_closed_since: float | None = None
+        self._last_eye_alarm_at = 0.0
 
         self._pomodoro_is_break = False
         self._pomodoro_phase_elapsed = 0.0
@@ -622,6 +635,7 @@ class StudyController(QObject):
             self._presence_worker = PresenceWorker(self.config, self)
             self._presence_worker.presence_updated.connect(self._on_presence_updated)
             self._presence_worker.calibration_updated.connect(self.calibration_updated.emit)
+            self._presence_worker.eyes_closed_updated.connect(self._on_eyes_closed_updated)
             self._presence_worker.start()
 
     def _ensure_workers_running(self) -> None:
@@ -657,6 +671,11 @@ class StudyController(QObject):
             else:
                 self._seated_since = None
 
+    def _on_eyes_closed_updated(self, closed: bool) -> None:
+        self._eyes_closed = closed
+        if not closed:
+            self._eyes_closed_since = None
+
     def _on_blocker_updated(self, reason: object) -> None:
         self._blocked_reason = reason if isinstance(reason, str) and reason else None
 
@@ -685,6 +704,24 @@ class StudyController(QObject):
         else:
             self._blocked_since = None
             self._nudge_sent_for_block = False
+
+        # Eye-closed wake-up alarm (does NOT pause study timer)
+        if (
+            self.config.enable_eye_wakeup_alarm
+            and new_state == StudyState.STUDYING
+            and self._eyes_closed
+        ):
+            if self._eyes_closed_since is None:
+                self._eyes_closed_since = now
+            elif (
+                now - self._eyes_closed_since >= self.config.eye_closed_alarm_seconds
+                and now - self._last_eye_alarm_at >= 6.0
+            ):
+                self._last_eye_alarm_at = now
+                mins_txt = f"{int(now - self._eyes_closed_since)}s"
+                self.eye_wakeup_triggered.emit(f"Wake up! Eyes closed for {mins_txt}")
+        elif not self._eyes_closed:
+            self._eyes_closed_since = None
 
         # Pomodoro timer progression
         dt_pomo = max(0.0, now - self._last_pomo_tick)

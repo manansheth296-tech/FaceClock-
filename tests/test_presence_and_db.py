@@ -23,7 +23,7 @@ def test_evaluate_head_pose_thresholds() -> None:
     assert ok_down is False
 
     ok_ear, msg_ear = evaluate_head_pose(pitch=0.0, yaw=0.0, ear=0.08, min_ear=0.14)
-    assert ok_ear is False
+    assert ok_ear is True
     assert "eyes" in msg_ear.lower()
 
 
