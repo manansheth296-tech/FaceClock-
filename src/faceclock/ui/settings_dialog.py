@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from PySide6.QtGui import QShowEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -28,6 +29,7 @@ from faceclock.config import (
     FOCUS_PROFILES,
     AppConfig,
 )
+from faceclock.ui.glass_theme import ACCENT_THEMES, enable_windows_acrylic, get_accent
 
 
 class SettingsDialog(QDialog):
@@ -38,70 +40,71 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("FaceClock Settings")
         self.resize(520, 620)
         self._base_config = config
+        a = get_accent(config.accent_theme)
         self.setStyleSheet(
-            """
-            QDialog {
-                background-color: #111317;
-                color: #e2e2e8;
+            f"""
+            QDialog {{
+                background-color: rgba(16, 20, 28, 232);
+                color: #F1F5F9;
                 font-family: 'Segoe UI', sans-serif;
-            }
-            QTabWidget::pane {
-                background-color: #1a1c20;
-                border: 1px solid #282a2e;
-                border-radius: 10px;
-            }
-            QTabBar::tab {
-                background-color: #1a1c20;
-                color: #8c909f;
+            }}
+            QTabWidget::pane {{
+                background-color: rgba(255, 255, 255, 0.05);
+                border: 1px solid rgba(255, 255, 255, 0.14);
+                border-radius: 12px;
+            }}
+            QTabBar::tab {{
+                background-color: rgba(255, 255, 255, 0.04);
+                color: #94A3B8;
                 padding: 8px 16px;
                 border-top-left-radius: 8px;
                 border-top-right-radius: 8px;
                 margin-right: 4px;
                 font-weight: 600;
-            }
-            QTabBar::tab:selected {
-                background-color: #282a2e;
-                color: #4edea3;
-            }
-            QFrame#panel {
-                background-color: #0c0e12;
-                border: 1px solid #282a2e;
+            }}
+            QTabBar::tab:selected {{
+                background-color: rgba(255, 255, 255, 0.12);
+                color: {a.light};
+            }}
+            QFrame#panel {{
+                background-color: rgba(8, 11, 17, 0.58);
+                border: 1px solid rgba(255, 255, 255, 0.10);
                 border-radius: 10px;
-            }
-            QLabel#sectionHdr {
-                color: #adc6ff;
+            }}
+            QLabel#sectionHdr {{
+                color: {a.light};
                 font-size: 11px;
                 font-weight: 700;
                 letter-spacing: 0.6px;
                 background: transparent;
-            }
-            QLabel#muted { color: #8c909f; font-size: 11px; background: transparent; }
-            QCheckBox { color: #c2c6d6; font-size: 12px; font-weight: 600; background: transparent; }
-            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {
-                background-color: #0c0e12;
-                color: #e2e2e8;
-                border: 1px solid #282a2e;
+            }}
+            QLabel#muted {{ color: #94A3B8; font-size: 11px; background: transparent; }}
+            QCheckBox {{ color: #CBD5E1; font-size: 12px; font-weight: 600; background: transparent; }}
+            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
+                background-color: rgba(8, 11, 17, 0.72);
+                color: #F1F5F9;
+                border: 1px solid rgba(255, 255, 255, 0.14);
                 border-radius: 8px;
                 padding: 5px 8px;
                 font-size: 12px;
-            }
-            QPushButton {
-                background-color: #1e2024;
-                color: #e2e2e8;
-                border: 1px solid #333539;
-                border-radius: 8px;
+            }}
+            QPushButton {{
+                background-color: rgba(255, 255, 255, 0.09);
+                color: #F1F5F9;
+                border: 1px solid rgba(255, 255, 255, 0.16);
+                border-radius: 10px;
                 padding: 7px 14px;
                 font-weight: 600;
                 font-size: 12px;
-            }
-            QPushButton:hover { background-color: #282a2e; }
-            QPushButton#saveBtn {
-                background-color: #00a572;
-                color: #002113;
-                border: none;
+            }}
+            QPushButton:hover {{ background-color: rgba(255, 255, 255, 0.16); }}
+            QPushButton#saveBtn {{
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {a.light}, stop:1 {a.dark});
+                color: {a.btn_text};
+                border: 1px solid {a.border};
                 font-weight: 700;
-            }
-            QPushButton#saveBtn:hover { background-color: #4edea3; }
+            }}
+            QPushButton#saveBtn:hover {{ background: {a.hover_light}; }}
             """
         )
 
@@ -135,6 +138,10 @@ class SettingsDialog(QDialog):
         btn_row.addWidget(cancel_btn)
         btn_row.addWidget(save_btn)
         outer.addLayout(btn_row)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        enable_windows_acrylic(int(self.winId()))
 
     def _build_ai_goals_tab(self, config: AppConfig) -> QWidget:
         page = QWidget()
@@ -269,6 +276,18 @@ class SettingsDialog(QDialog):
         snap_row.addWidget(every_lbl)
         snap_row.addWidget(self.snap_interval_spin)
         root.addLayout(snap_row)
+
+        accent_row = QHBoxLayout()
+        accent_lbl = QLabel("Accent Theme:")
+        accent_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        self.accent_combo = QComboBox()
+        for theme_name in ACCENT_THEMES:
+            self.accent_combo.addItem(theme_name)
+        self.accent_combo.setCurrentText(config.accent_theme)
+        accent_row.addWidget(accent_lbl)
+        accent_row.addWidget(self.accent_combo, stretch=1)
+        root.addLayout(accent_row)
+
         root.addStretch()
 
         return page
@@ -392,6 +411,7 @@ class SettingsDialog(QDialog):
         self.pomo_break_spin.setValue(10)
         self.snap_chk.setChecked(True)
         self.snap_interval_spin.setValue(120)
+        self.accent_combo.setCurrentText("Arctic Blue")
         self.profile_combo.setCurrentText("Deep Study")
         self.proc_edit.setPlainText("\n".join(DEFAULT_BLOCKED_PROCESSES))
         self.kw_edit.setPlainText("\n".join(DEFAULT_BLOCKED_WINDOW_KEYWORDS))
@@ -426,6 +446,7 @@ class SettingsDialog(QDialog):
             pomodoro_break_minutes=self.pomo_break_spin.value(),
             enable_study_snapshots=self.snap_chk.isChecked(),
             snapshot_interval_seconds=float(self.snap_interval_spin.value()),
+            accent_theme=self.accent_combo.currentText(),
             active_profile=self.profile_combo.currentText(),
             blocked_processes=processes,
             blocked_window_keywords=keywords,

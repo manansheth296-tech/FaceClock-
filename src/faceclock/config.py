@@ -110,6 +110,7 @@ class AppConfig:
     distraction_nudge_seconds: float = 15.0
 
     # UI preferences
+    accent_theme: str = "Arctic Blue"
     always_on_top_mini: bool = True
     show_camera_preview: bool = True
 

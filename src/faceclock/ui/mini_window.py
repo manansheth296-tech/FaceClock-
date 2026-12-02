@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QMouseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
+from faceclock.ui.glass_theme import enable_windows_acrylic
 
 
 def _format_short_hm(seconds: float) -> str:
@@ -50,9 +51,13 @@ class MiniClockWindow(QWidget):
         self.card.setStyleSheet(
             """
             QFrame#miniCard {
-                background-color: #1a1c20;
-                border: 1px solid #333539;
-                border-radius: 12px;
+                background: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(28, 34, 46, 224),
+                    stop:1 rgba(16, 20, 28, 230)
+                );
+                border: 1px solid rgba(255, 255, 255, 0.16);
+                border-radius: 14px;
             }
             QLabel {
                 background: transparent;
@@ -60,16 +65,16 @@ class MiniClockWindow(QWidget):
                 font-family: 'Segoe UI', sans-serif;
             }
             QPushButton {
-                background-color: #282a2e;
-                color: #e2e2e8;
-                border: 1px solid #333539;
+                background-color: rgba(255, 255, 255, 0.09);
+                color: #F1F5F9;
+                border: 1px solid rgba(255, 255, 255, 0.14);
                 border-radius: 7px;
                 padding: 3px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }
-            QPushButton:hover { background-color: #333539; border-color: #424754; }
-            QPushButton:disabled { color: #555966; background-color: #16181c; }
+            QPushButton:hover { background-color: rgba(255, 255, 255, 0.16); }
+            QPushButton:disabled { color: rgba(148, 163, 184, 0.45); background-color: rgba(255, 255, 255, 0.03); }
             """
         )
         outer.addWidget(self.card)
@@ -136,6 +141,10 @@ class MiniClockWindow(QWidget):
         bot_row.addWidget(self.hint_label)
         layout.addLayout(bot_row)
 
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        enable_windows_acrylic(int(self.winId()))
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
@@ -159,19 +168,23 @@ class MiniClockWindow(QWidget):
         self.today_val.setText(_format_short_hm(snap.today_total_seconds))
 
         status_map = {
-            StudyState.IDLE: ("● Idle", "#8c909f", "Standby", "#333539"),
-            StudyState.STUDYING: ("● Studying", "#4edea3", "Active", "rgba(78, 222, 163, 0.45)"),
-            StudyState.PAUSED_AWAY: ("● Away", "#f59e0b", "Auto-paused", "rgba(245, 158, 11, 0.45)"),
-            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#ffb4ab", "Distraction", "rgba(255, 180, 171, 0.60)"),
-            StudyState.PAUSED_MANUAL: ("● Paused", "#d0bcff", "Manual halt", "rgba(208, 188, 255, 0.45)"),
+            StudyState.IDLE: ("● Idle", "#94A3B8", "Standby", "rgba(255, 255, 255, 0.16)"),
+            StudyState.STUDYING: ("● Studying", "#34D399", "Active", "rgba(52, 211, 153, 0.55)"),
+            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24", "Auto-paused", "rgba(251, 191, 36, 0.55)"),
+            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF", "Distraction", "rgba(253, 164, 175, 0.65)"),
+            StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD", "Manual halt", "rgba(196, 181, 253, 0.55)"),
         }
         text, color, hint, border_color = status_map[snap.state]
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
-                background-color: #1a1c20;
+                background: qlineargradient(
+                    x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(28, 34, 46, 224),
+                    stop:1 rgba(16, 20, 28, 230)
+                );
                 border: 1px solid {border_color};
-                border-radius: 12px;
+                border-radius: 14px;
             }}
             QLabel {{
                 background: transparent;
@@ -179,16 +192,16 @@ class MiniClockWindow(QWidget):
                 font-family: 'Segoe UI', sans-serif;
             }}
             QPushButton {{
-                background-color: #282a2e;
-                color: #e2e2e8;
-                border: 1px solid #333539;
+                background-color: rgba(255, 255, 255, 0.09);
+                color: #F1F5F9;
+                border: 1px solid rgba(255, 255, 255, 0.14);
                 border-radius: 7px;
                 padding: 3px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }}
-            QPushButton:hover {{ background-color: #333539; border-color: #424754; }}
-            QPushButton:disabled {{ color: #555966; background-color: #16181c; }}
+            QPushButton:hover {{ background-color: rgba(255, 255, 255, 0.16); }}
+            QPushButton:disabled {{ color: rgba(148, 163, 184, 0.45); background-color: rgba(255, 255, 255, 0.03); }}
             """
         )
         self.status_label.setText(text)
