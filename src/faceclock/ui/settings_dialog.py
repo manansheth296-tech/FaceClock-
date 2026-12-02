@@ -1,9 +1,10 @@
-"""Settings dialog matching the Stitch Fluent Focus Kinetic modal design."""
+"""Preferences view & standalone dialog for FaceClock Studio."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -32,134 +34,85 @@ from faceclock.config import (
 from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
 
 
-class SettingsDialog(QDialog):
-    """Tabbed modal dialog for AI models, calibration, Pomodoro, snapshots, and blocklists."""
+class SettingsView(QWidget):
+    """Embeddable Preferences workspace (AI, Camera, Goals, Theme, Blocking)."""
 
-    def __init__(self, config: AppConfig, parent=None) -> None:
+    config_saved = Signal(object)
+
+    def __init__(self, config: AppConfig, embedded: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("FaceClock Settings")
-        self.resize(520, 620)
         self._base_config = config
-        t = get_theme(config.theme)
-        self.setStyleSheet(
-            f"""
-            QDialog {{
-                background-color: {t.win_bg};
-                color: {t.text_primary};
-                font-family: 'Segoe UI', sans-serif;
-            }}
-            QTabWidget::pane {{
-                background-color: {t.card_top};
-                border: 1px solid {t.card_border};
-                border-radius: 12px;
-            }}
-            QTabBar::tab {{
-                background-color: {t.btn_bg};
-                color: {t.text_secondary};
-                padding: 8px 16px;
-                border-top-left-radius: 8px;
-                border-top-right-radius: 8px;
-                margin-right: 4px;
-                font-weight: 600;
-            }}
-            QTabBar::tab:selected {{
-                background-color: {t.btn_hover};
-                color: {t.accent_light};
-            }}
-            QFrame#panel {{
-                background-color: {t.well_bg};
-                border: 1px solid {t.well_border};
-                border-radius: 10px;
-            }}
-            QLabel {{ color: {t.text_primary}; background: transparent; }}
-            QLabel#sectionHdr {{
-                color: {t.accent_light};
-                font-size: 11px;
-                font-weight: 700;
-                background: transparent;
-            }}
-            QLabel#muted {{ color: {t.text_secondary}; font-size: 11px; background: transparent; }}
-            QCheckBox {{ color: {t.text_primary}; font-size: 12px; font-weight: 600; background: transparent; }}
-            QCheckBox::indicator {{
-                width: 15px; height: 15px;
-                border-radius: 4px;
-                border: 1px solid {t.card_border};
-                background-color: {t.well_bg};
-            }}
-            QCheckBox::indicator:checked {{
-                background-color: {t.accent_dark};
-                border-color: {t.accent_border};
-            }}
-            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
-                background-color: {t.well_bg};
-                color: {t.text_primary};
-                border: 1px solid {t.card_border};
-                border-radius: 8px;
-                padding: 5px 8px;
-                font-size: 12px;
-            }}
-            QPushButton {{
-                background-color: {t.btn_bg};
-                color: {t.text_primary};
-                border: 1px solid {t.btn_border};
-                border-radius: 10px;
-                padding: 7px 14px;
-                font-weight: 600;
-                font-size: 12px;
-            }}
-            QPushButton:hover {{ background-color: {t.btn_hover}; }}
-            QPushButton#saveBtn {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.accent_light}, stop:1 {t.accent_dark});
-                color: {t.accent_btn_text};
-                border: 1px solid {t.accent_border};
-                font-weight: 700;
-            }}
-            QPushButton#saveBtn:hover {{ background: {t.accent_hover_light}; }}
-            """
-        )
+        self._theme = get_theme(config.theme)
+        self._embedded = embedded
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 14, 16, 14)
-        outer.setSpacing(10)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
 
-        t = get_theme(config.theme)
-        title = QLabel("Settings & Detection Preferences")
-        title.setStyleSheet(f"font-size: 17px; font-weight: 700; color: {t.text_primary};")
-        outer.addWidget(title)
+        hdr = QHBoxLayout()
+        self.title_lbl = QLabel("Preferences")
+        self.title_lbl.setStyleSheet(
+            f"font-size: 20px; font-weight: 800; color: {self._theme.text_primary};"
+        )
+        hdr.addWidget(self.title_lbl)
+        hdr.addStretch()
+        if embedded:
+            self.reset_btn = QPushButton("Reset Defaults")
+            self.reset_btn.clicked.connect(self._reset_defaults)
+            self.save_btn = QPushButton("Save Preferences")
+            self.save_btn.setObjectName("primaryBtn")
+            self.save_btn.clicked.connect(self._emit_save)
+            hdr.addWidget(self.reset_btn)
+            hdr.addWidget(self.save_btn)
+        outer.addLayout(hdr)
 
-        tabs = QTabWidget()
-        tabs.addTab(self._build_ai_goals_tab(config), "AI && Goals")
-        tabs.addTab(self._build_blocking_tab(config), "Blocking && Profiles")
-        outer.addWidget(tabs, stretch=1)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_ai_goals_tab(config), "AI, Camera && Goals")
+        self.tabs.addTab(self._build_blocking_tab(config), "Blocking && Profiles")
+        outer.addWidget(self.tabs, stretch=1)
 
-        btn_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset Defaults")
-        reset_btn.clicked.connect(self._reset_defaults)
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Save Changes")
-        save_btn.setObjectName("saveBtn")
-        save_btn.clicked.connect(self.accept)
+    def _emit_save(self) -> None:
+        cfg = self.build_config()
+        self._base_config = cfg
+        self.config_saved.emit(cfg)
 
-        btn_row.addWidget(reset_btn)
-        btn_row.addStretch()
-        btn_row.addWidget(cancel_btn)
-        btn_row.addWidget(save_btn)
-        outer.addLayout(btn_row)
+    def set_config(self, config: AppConfig) -> None:
+        self._base_config = config
+        self.theme_combo.setCurrentText(config.theme)
+        self.apply_theme(config.theme)
 
-    def showEvent(self, event: QShowEvent) -> None:
-        super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()), is_dark=get_theme(self._base_config.theme).is_dark)
+    def apply_theme(self, theme_name: str) -> None:
+        self._theme = get_theme(theme_name)
+        t = self._theme
+        self.title_lbl.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {t.text_primary};")
+        for lbl in self._section_headers:
+            lbl.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
+        for lbl in self._muted_labels:
+            lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary}; background: transparent;")
+        self.calib_label.setStyleSheet(
+            f"background-color: {t.well_bg}; border: none; border-radius: 10px;"
+            "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
+        )
 
     def _build_ai_goals_tab(self, config: AppConfig) -> QWidget:
+        t = self._theme
+        self._section_headers: list[QLabel] = []
+        self._muted_labels: list[QLabel] = []
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
-        root.setContentsMargins(14, 14, 14, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(12)
 
-        sec1 = QLabel("AI Vision & Calibration")
-        sec1.setObjectName("sectionHdr")
+        sec1 = QLabel("AI Vision & Camera")
+        sec1.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
+        self._section_headers.append(sec1)
         root.addWidget(sec1)
 
         self.mode_combo = QComboBox()
@@ -170,19 +123,19 @@ class SettingsDialog(QDialog):
 
         self.calib_label = QLabel("Live Calibration: Start camera to inspect Yaw / Pitch / Eye")
         self.calib_label.setStyleSheet(
-            "background-color: #0c0e12; border: 1px solid #282a2e; border-radius: 8px;"
-            "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            "font-size: 11px; color: #4edea3;"
+            f"background-color: {t.well_bg}; border: none; border-radius: 10px;"
+            "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
         )
         root.addWidget(self.calib_label)
 
         cam_row = QHBoxLayout()
         cam_row.setSpacing(8)
         cam_lbl = QLabel("Primary Camera:")
-        cam_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        cam_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.camera_combo = QComboBox()
         refresh_cam_btn = QPushButton("Refresh")
-        refresh_cam_btn.setFixedWidth(74)
+        refresh_cam_btn.setFixedWidth(78)
         refresh_cam_btn.clicked.connect(self._refresh_cameras)
         cam_row.addWidget(cam_lbl)
         cam_row.addWidget(self.camera_combo, stretch=1)
@@ -192,7 +145,7 @@ class SettingsDialog(QDialog):
         backup_row = QHBoxLayout()
         backup_row.setSpacing(8)
         backup_lbl = QLabel("Backup (5s fallback):")
-        backup_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        backup_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.backup_camera_combo = QComboBox()
         backup_row.addWidget(backup_lbl)
         backup_row.addWidget(self.backup_camera_combo, stretch=1)
@@ -204,7 +157,7 @@ class SettingsDialog(QDialog):
         )
 
         timing_row = QHBoxLayout()
-        timing_row.setSpacing(8)
+        timing_row.setSpacing(10)
         away_card, self.away_spin = self._make_spin_card("Away Grace", is_float=True)
         self.away_spin.setRange(1.0, 120.0)
         self.away_spin.setSuffix(" s")
@@ -230,41 +183,41 @@ class SettingsDialog(QDialog):
         vlm_row = QHBoxLayout()
         self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
         self.vlm_chk.setChecked(config.enable_vlm_check)
+        model_lbl = QLabel("Model:")
         self.vlm_model_edit = QLineEdit(config.vlm_model)
         self.vlm_model_edit.setFixedWidth(130)
-        model_lbl = QLabel("Model:")
-        model_lbl.setStyleSheet("background: transparent;")
         vlm_row.addWidget(self.vlm_chk)
         vlm_row.addStretch()
         vlm_row.addWidget(model_lbl)
         vlm_row.addWidget(self.vlm_model_edit)
         root.addLayout(vlm_row)
 
-        sec_focus = QLabel("Goals, Pomodoro & Study Photo Audit")
-        sec_focus.setObjectName("sectionHdr")
+        sec_focus = QLabel("Goals, Pomodoro & Appearance")
+        sec_focus.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
+        self._section_headers.append(sec_focus)
         root.addWidget(sec_focus)
 
-        goal_pomo_row = QHBoxLayout()
-        goal_pomo_row.setSpacing(8)
+        goals_row = QHBoxLayout()
+        goals_row.setSpacing(10)
         goal_card, self.goal_spin = self._make_spin_card("Daily Goal", is_float=False)
-        self.goal_spin.setRange(10, 720)
+        self.goal_spin.setRange(0, 720)
         self.goal_spin.setSuffix(" min")
         self.goal_spin.setValue(config.daily_goal_minutes)
 
-        work_card, self.pomo_work_spin = self._make_spin_card("Pomodoro Work", is_float=False)
+        pomo_w_card, self.pomo_work_spin = self._make_spin_card("Pomodoro Work", is_float=False)
         self.pomo_work_spin.setRange(5, 180)
         self.pomo_work_spin.setSuffix(" min")
         self.pomo_work_spin.setValue(config.pomodoro_work_minutes)
 
-        brk_card, self.pomo_break_spin = self._make_spin_card("Break", is_float=False)
+        pomo_b_card, self.pomo_break_spin = self._make_spin_card("Break", is_float=False)
         self.pomo_break_spin.setRange(1, 60)
         self.pomo_break_spin.setSuffix(" min")
         self.pomo_break_spin.setValue(config.pomodoro_break_minutes)
 
-        goal_pomo_row.addWidget(goal_card)
-        goal_pomo_row.addWidget(work_card)
-        goal_pomo_row.addWidget(brk_card)
-        root.addLayout(goal_pomo_row)
+        goals_row.addWidget(goal_card)
+        goals_row.addWidget(pomo_w_card)
+        goals_row.addWidget(pomo_b_card)
+        root.addLayout(goals_row)
 
         self.pomo_chk = QCheckBox("Enable Pomodoro Work / Break Cycle Alerts")
         self.pomo_chk.setChecked(config.pomodoro_enabled)
@@ -273,47 +226,47 @@ class SettingsDialog(QDialog):
         snap_row = QHBoxLayout()
         self.snap_chk = QCheckBox("Capture periodic Study Audit Photos locally")
         self.snap_chk.setChecked(config.enable_study_snapshots)
+        snap_lbl = QLabel("Every:")
         self.snap_interval_spin = QSpinBox()
-        self.snap_interval_spin.setRange(10, 600)
+        self.snap_interval_spin.setRange(15, 1800)
         self.snap_interval_spin.setSuffix(" s")
         self.snap_interval_spin.setValue(int(config.snapshot_interval_seconds))
-        every_lbl = QLabel("Every:")
-        every_lbl.setStyleSheet("background: transparent;")
         snap_row.addWidget(self.snap_chk)
         snap_row.addStretch()
-        snap_row.addWidget(every_lbl)
+        snap_row.addWidget(snap_lbl)
         snap_row.addWidget(self.snap_interval_spin)
         root.addLayout(snap_row)
 
-        accent_row = QHBoxLayout()
-        accent_lbl = QLabel("Theme:")
-        accent_lbl.setStyleSheet("background: transparent; font-weight: 600; font-size: 12px;")
+        theme_row = QHBoxLayout()
+        theme_lbl = QLabel("Theme:")
+        theme_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.theme_combo = QComboBox()
-        for theme_name in THEMES:
-            self.theme_combo.addItem(theme_name)
-        self.theme_combo.setCurrentText(config.theme)
-        accent_row.addWidget(accent_lbl)
-        accent_row.addWidget(self.theme_combo, stretch=1)
-        root.addLayout(accent_row)
-
+        for name in THEMES.keys():
+            self.theme_combo.addItem(name)
+        self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Midnight Glass")
+        theme_row.addWidget(theme_lbl)
+        theme_row.addWidget(self.theme_combo, stretch=1)
+        root.addLayout(theme_row)
         root.addStretch()
 
-        return page
+        scroll.setWidget(page)
+        return scroll
 
     def _build_blocking_tab(self, config: AppConfig) -> QWidget:
+        t = self._theme
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
-        root.setContentsMargins(14, 14, 14, 14)
+        root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
 
         sec2 = QLabel("Focus Profiles & Distraction Blocking")
-        sec2.setObjectName("sectionHdr")
+        sec2.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
+        self._section_headers.append(sec2)
         root.addWidget(sec2)
 
         prof_row = QHBoxLayout()
         prof_lbl = QLabel("Focus Profile:")
-        prof_lbl.setStyleSheet("background: transparent;")
         self.profile_combo = QComboBox()
         for name in (*FOCUS_PROFILES.keys(), "Custom"):
             self.profile_combo.addItem(name)
@@ -328,18 +281,20 @@ class SettingsDialog(QDialog):
         root.addWidget(self.all_windows_chk)
 
         lists_row = QHBoxLayout()
-        lists_row.setSpacing(10)
+        lists_row.setSpacing(12)
 
         proc_col = QVBoxLayout()
         proc_lbl = QLabel(f"Blocked Executables ({len(config.blocked_processes)})")
-        proc_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6; background: transparent;")
+        proc_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self._muted_labels.append(proc_lbl)
         self.proc_edit = QPlainTextEdit("\n".join(config.blocked_processes))
         proc_col.addWidget(proc_lbl)
         proc_col.addWidget(self.proc_edit)
 
         kw_col = QVBoxLayout()
         kw_lbl = QLabel(f"Blocked Sites / Keywords ({len(config.blocked_window_keywords)})")
-        kw_lbl.setStyleSheet("font-size: 11px; font-weight: 700; color: #c2c6d6; background: transparent;")
+        kw_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self._muted_labels.append(kw_lbl)
         self.kw_edit = QPlainTextEdit("\n".join(config.blocked_window_keywords))
         kw_col.addWidget(kw_lbl)
         kw_col.addWidget(self.kw_edit)
@@ -390,14 +345,15 @@ class SettingsDialog(QDialog):
 
     def _make_spin_card(self, title: str, is_float: bool) -> tuple[QFrame, QSpinBox | QDoubleSpinBox]:
         card = QFrame()
-        card.setObjectName("panel")
+        card.setObjectName("glassWell")
         lay = QVBoxLayout(card)
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(4)
         lbl = QLabel(title)
         lbl.setStyleSheet(
-            "font-size: 11px; font-weight: 700; color: #c2c6d6; border: none; background: transparent;"
+            f"font-size: 11px; font-weight: 600; color: {self._theme.text_secondary}; border: none; background: transparent;"
         )
+        self._muted_labels.append(lbl)
         spin = QDoubleSpinBox() if is_float else QSpinBox()
         lay.addWidget(lbl)
         lay.addWidget(spin)
@@ -425,7 +381,7 @@ class SettingsDialog(QDialog):
         self.kw_edit.setPlainText("\n".join(DEFAULT_BLOCKED_WINDOW_KEYWORDS))
 
     def build_config(self) -> AppConfig:
-        """Return an updated AppConfig from the dialog fields."""
+        """Return an updated AppConfig from the view fields."""
         processes = [
             line.strip()
             for line in self.proc_edit.toPlainText().splitlines()
@@ -459,3 +415,75 @@ class SettingsDialog(QDialog):
             blocked_processes=processes,
             blocked_window_keywords=keywords,
         )
+
+
+class SettingsDialog(QDialog):
+    """Standalone dialog wrapper around SettingsView."""
+
+    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._base_config = config
+        t = get_theme(config.theme)
+        self.setWindowTitle("FaceClock Preferences")
+        self.resize(580, 650)
+        self.setStyleSheet(
+            f"""
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
+            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 12px; }}
+            QTabBar::tab {{
+                background-color: {t.btn_bg}; color: {t.text_secondary}; padding: 8px 16px;
+                border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 4px; font-weight: 600;
+            }}
+            QTabBar::tab:selected {{ background-color: {t.btn_hover}; color: {t.accent_light}; }}
+            QFrame#glassWell {{ background-color: {t.well_bg}; border: none; border-radius: 10px; }}
+            QLabel {{ color: {t.text_primary}; background: transparent; }}
+            QCheckBox {{ color: {t.text_primary}; font-size: 12px; font-weight: 600; background: transparent; }}
+            QCheckBox::indicator {{
+                width: 15px; height: 15px; border-radius: 4px;
+                border: 1px solid {t.card_border}; background-color: {t.well_bg};
+            }}
+            QCheckBox::indicator:checked {{ background-color: {t.accent_dark}; border-color: {t.accent_border}; }}
+            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
+                background-color: {t.well_bg}; color: {t.text_primary};
+                border: 1px solid {t.card_border}; border-radius: 8px; padding: 5px 8px; font-size: 12px;
+            }}
+            QPushButton {{
+                background-color: {t.btn_bg}; color: {t.text_primary};
+                border: 1px solid {t.btn_border}; border-radius: 10px; padding: 7px 14px; font-weight: 600; font-size: 12px;
+            }}
+            QPushButton:hover {{ background-color: {t.btn_hover}; }}
+            QPushButton#saveBtn {{
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.accent_light}, stop:1 {t.accent_dark});
+                color: {t.accent_btn_text}; border: 1px solid {t.accent_border}; font-weight: 700;
+            }}
+            """
+        )
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(18, 16, 18, 16)
+        outer.setSpacing(12)
+        self.view = SettingsView(config, embedded=False, parent=self)
+        outer.addWidget(self.view, stretch=1)
+
+        btn_row = QHBoxLayout()
+        reset_btn = QPushButton("Reset Defaults")
+        reset_btn.clicked.connect(self.view._reset_defaults)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = QPushButton("Save Changes")
+        save_btn.setObjectName("saveBtn")
+        save_btn.clicked.connect(self.accept)
+        btn_row.addWidget(reset_btn)
+        btn_row.addStretch()
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        outer.addLayout(btn_row)
+
+    def update_calibration(self, yaw: object, pitch: object, ear: object) -> None:
+        self.view.update_calibration(yaw, pitch, ear)
+
+    def build_config(self) -> AppConfig:
+        return self.view.build_config()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        enable_windows_acrylic(int(self.winId()), is_dark=get_theme(self._base_config.theme).is_dark)

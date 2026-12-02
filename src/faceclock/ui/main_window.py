@@ -1,9 +1,10 @@
-"""Main PySide6 window for FaceClock (Liquid Glass 2-column cockpit)."""
+"""Main PySide6 Focus Studio window for FaceClock."""
 
 from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from dataclasses import replace
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Qt
 from PySide6.QtGui import QCloseEvent, QImage, QPixmap, QShowEvent
@@ -21,19 +22,21 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QStyle,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
+from faceclock.config import AppConfig
 from faceclock.core.controller import StudyController, UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
 from faceclock.storage.database import StudySessionRecord
-from faceclock.ui.glass_theme import build_main_qss, enable_windows_acrylic, get_theme
-from faceclock.ui.insights_dialog import InsightsDialog
+from faceclock.ui.glass_theme import THEMES, UITheme, build_studio_qss, enable_windows_acrylic, get_theme
+from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
-from faceclock.ui.settings_dialog import SettingsDialog
+from faceclock.ui.settings_dialog import SettingsView
 
 _WM_HOTKEY = 0x0312
 _HOTKEY_ID = 0xFA01
@@ -58,37 +61,33 @@ class _GlobalHotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
-def _make_stat_well(title: str, dot_color: str, text_color: str = "#F1F5F9") -> tuple[QFrame, QLabel]:
-    well = QFrame()
-    well.setObjectName("glassWell")
-    lay = QVBoxLayout(well)
-    lay.setContentsMargins(8, 7, 8, 7)
+def _make_breakdown_col(title: str, label_color: str, val_color: str) -> tuple[QWidget, QLabel, QLabel]:
+    col = QWidget()
+    col.setStyleSheet("background: transparent;")
+    lay = QVBoxLayout(col)
+    lay.setContentsMargins(8, 4, 8, 4)
     lay.setSpacing(2)
 
     t_lbl = QLabel(title)
     t_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    t_lbl.setStyleSheet(
-        f"font-size: 10px; font-weight: 700; color: {dot_color};"
-        "border: none; background: transparent;"
-    )
+    t_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {label_color}; background: transparent;")
 
     v_lbl = QLabel("00:00:00")
     v_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
     v_lbl.setStyleSheet(
         "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-        f"font-size: 13px; font-weight: 700; color: {text_color}; border: none; background: transparent;"
+        f"font-size: 13px; font-weight: 700; color: {val_color}; background: transparent;"
     )
-
     lay.addWidget(t_lbl)
     lay.addWidget(v_lbl)
-    return well, v_lbl
+    return col, t_lbl, v_lbl
 
 
-def _build_session_item_widget(rec: StudySessionRecord) -> QWidget:
+def _build_session_item_widget(rec: StudySessionRecord, theme: UITheme) -> QWidget:
     widget = QWidget()
     widget.setStyleSheet("background: transparent;")
     lay = QVBoxLayout(widget)
-    lay.setContentsMargins(6, 6, 6, 6)
+    lay.setContentsMargins(8, 7, 8, 7)
     lay.setSpacing(4)
 
     total = max(
@@ -101,12 +100,12 @@ def _build_session_item_widget(rec: StudySessionRecord) -> QWidget:
     ts_lbl = QLabel(f"{rec.started_at[5:16].replace('T', ' ')}  •  {rec.subject}")
     ts_lbl.setStyleSheet(
         "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-        "font-size: 11px; color: #E2E8F0; font-weight: 600;"
+        f"font-size: 11px; color: {theme.text_primary}; font-weight: 600;"
     )
     act_lbl = QLabel(f"{format_duration(rec.active_study_seconds)}")
     act_lbl.setStyleSheet(
         "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-        "font-size: 11px; color: #34D399; font-weight: 700;"
+        f"font-size: 11px; color: {theme.accent_light}; font-weight: 700;"
     )
     top.addWidget(ts_lbl)
     top.addStretch()
@@ -118,10 +117,11 @@ def _build_session_item_widget(rec: StudySessionRecord) -> QWidget:
     bar.setValue(eff_pct)
     bar.setTextVisible(False)
     bar.setFixedHeight(4)
+    track_bg = "rgba(255, 255, 255, 0.08)" if theme.is_dark else "rgba(15, 23, 42, 0.09)"
     bar.setStyleSheet(
-        """
-        QProgressBar { background-color: rgba(255, 255, 255, 0.08); border: none; border-radius: 2px; }
-        QProgressBar::chunk { background-color: #34D399; border-radius: 2px; }
+        f"""
+        QProgressBar {{ background-color: {track_bg}; border: none; border-radius: 2px; }}
+        QProgressBar::chunk {{ background-color: {theme.accent_light}; border-radius: 2px; }}
         """
     )
     lay.addWidget(bar)
@@ -131,9 +131,9 @@ def _build_session_item_widget(rec: StudySessionRecord) -> QWidget:
         f"Away {format_duration(rec.paused_away_seconds)}  •  "
         f"Blocked {format_duration(rec.paused_blocked_seconds)}"
     )
-    det_lbl.setStyleSheet("font-size: 10px; color: #94A3B8;")
+    det_lbl.setStyleSheet(f"font-size: 10px; color: {theme.text_secondary};")
     eff_lbl = QLabel(f"{eff_pct}% Eff.")
-    eff_lbl.setStyleSheet("font-size: 10px; font-weight: 700; color: #34D399;")
+    eff_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {theme.accent_light};")
     bot.addWidget(det_lbl)
     bot.addStretch()
     bot.addWidget(eff_lbl)
@@ -143,112 +143,156 @@ def _build_session_item_widget(rec: StudySessionRecord) -> QWidget:
 
 
 class MainWindow(QMainWindow):
-    """Primary Liquid Glass widescreen cockpit for FaceClock."""
+    """Architectural Focus Studio window with navigation rail + multi-view workspace."""
 
     def __init__(self, controller: StudyController) -> None:
         super().__init__()
         self.controller = controller
+        self._theme = get_theme(controller.config.theme)
+        self._recent_records: list[StudySessionRecord] = []
         self.mini_window = MiniClockWindow(
             always_on_top=controller.config.always_on_top_mini,
             theme_name=controller.config.theme,
         )
 
-        self.setWindowTitle("FaceClock — AI Study Timer")
-        self.resize(900, 640)
-        t = get_theme(controller.config.theme)
-        self.setStyleSheet(build_main_qss(controller.config.theme))
+        self.setWindowTitle("FaceClock — Focus Studio")
+        self.resize(1020, 680)
+        self.setStyleSheet(build_studio_qss(controller.config.theme))
 
-        central = QWidget()
-        central.setObjectName("centralGlass")
-        self.setCentralWidget(central)
-        outer = QVBoxLayout(central)
-        outer.setContentsMargins(18, 14, 18, 16)
-        outer.setSpacing(12)
+        root = QWidget()
+        root.setObjectName("studioRoot")
+        self.setCentralWidget(root)
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
 
-        # Top Glass Navigation Bar (inspired by Flow / Cap)
-        nav_row = QHBoxLayout()
-        nav_row.setSpacing(8)
+        # ── LEFT NAVIGATION RAIL ──
+        shell.addWidget(self._build_nav_rail())
+
+        # ── RIGHT WORKSPACE STACK ──
+        content_wrap = QWidget()
+        content_lay = QVBoxLayout(content_wrap)
+        content_lay.setContentsMargins(18, 16, 18, 16)
+        content_lay.setSpacing(12)
+
+        self.stack = QStackedWidget()
+        self.studio_page = self._build_studio_page()
+        self.insights_view = InsightsView(self.controller)
+        self.settings_view = SettingsView(self.controller.config, embedded=True)
+        self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
+
+        self.stack.addWidget(self.studio_page)
+        self.stack.addWidget(self.insights_view)
+        self.stack.addWidget(self.settings_view)
+        content_lay.addWidget(self.stack, stretch=1)
+        shell.addWidget(content_wrap, stretch=1)
+
+        # Wire controller & mini window signals
+        self.mini_window.expand_requested.connect(self._switch_to_main)
+        self.mini_window.pause_resume_requested.connect(self._on_mini_pause_start)
+        self.mini_window.stop_requested.connect(self.controller.stop_and_save)
+        self.mini_window.time_stop_requested.connect(self.controller.record_time_stop)
+
+        self.controller.snapshot_changed.connect(self._on_snapshot)
+        self.controller.preview_frame_ready.connect(self._on_preview_frame)
+        self.controller.sessions_changed.connect(self._on_sessions_changed)
+        self.controller.calibration_updated.connect(self.settings_view.update_calibration)
+        self.controller.pomodoro_alert.connect(self._show_tray_alert)
+        self.controller.distraction_nudge.connect(self._show_tray_alert)
+        self.controller.ollama_status_changed.connect(self._on_ollama_status)
+        self.controller.target_stop_reached.connect(self._show_tray_alert)
+
+        self._setup_tray()
+        self._register_global_hotkey()
+        self._set_active_page(0)
+        self._on_sessions_changed(self.controller.get_recent_sessions())
+
+    def _build_nav_rail(self) -> QFrame:
+        t = self._theme
+        rail = QFrame()
+        rail.setObjectName("navRail")
+        rail.setFixedWidth(202)
+        lay = QVBoxLayout(rail)
+        lay.setContentsMargins(14, 16, 14, 14)
+        lay.setSpacing(8)
+
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(6)
         self.title_lbl = QLabel("FaceClock")
-        self.title_lbl.setStyleSheet(
-            f"font-size: 20px; font-weight: 800; color: {t.text_primary}; background: transparent;"
-        )
+        self.title_lbl.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {t.text_primary};")
         self.hotkey_pill = QLabel("Ctrl+Alt+F")
         self.hotkey_pill.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
-            f"background-color: {t.well_bg};"
-            f"border: 1px solid {t.well_border};"
-            "border-radius: 8px; padding: 3px 8px;"
+            f"font-size: 9px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 6px; padding: 3px 6px;"
         )
+        brand_row.addWidget(self.title_lbl)
+        brand_row.addStretch()
+        brand_row.addWidget(self.hotkey_pill)
+        lay.addLayout(brand_row)
+        lay.addSpacing(8)
 
-        self.streak_label = QLabel("0d streak")
-        self.streak_label.setStyleSheet(
-            "font-size: 11px; font-weight: 700; color: #FBBF24;"
-            "background-color: rgba(251, 191, 36, 0.12);"
-            "border: 1px solid rgba(251, 191, 36, 0.28);"
-            "border-radius: 10px; padding: 5px 10px;"
-        )
-        self.today_label = QLabel("TODAY: 00:00:00")
-        t = get_theme(controller.config.theme)
+        self.nav_buttons: list[QPushButton] = []
+        for idx, label in enumerate(("Focus Studio", "Insights && Audit", "Preferences")):
+            btn = QPushButton(label)
+            btn.setObjectName("navBtn")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
+            self.nav_buttons.append(btn)
+            lay.addWidget(btn)
+
+        lay.addStretch()
+
+        # Bottom summary & utilities
+        self.rail_summary = QFrame()
+        self.rail_summary.setObjectName("glassWell")
+        sum_lay = QVBoxLayout(self.rail_summary)
+        sum_lay.setContentsMargins(10, 10, 10, 10)
+        sum_lay.setSpacing(4)
+        self.today_label = QLabel("Today: 00:00:00")
         self.today_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 10px; padding: 5px 12px;"
         )
+        self.streak_label = QLabel("0d streak")
+        self.streak_label.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        sum_lay.addWidget(self.today_label)
+        sum_lay.addWidget(self.streak_label)
+        lay.addWidget(self.rail_summary)
 
-        self.insights_btn = QPushButton("Insights && Photos")
-        self.insights_btn.setStyleSheet("padding: 6px 12px;")
-        self.insights_btn.clicked.connect(self._open_insights)
+        theme_lbl = QLabel("Theme")
+        theme_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {t.text_secondary}; padding-left: 2px;")
+        self._rail_theme_lbl = theme_lbl
+        lay.addWidget(theme_lbl)
 
-        self.mini_btn = QPushButton("Mini Clock")
-        self.mini_btn.setStyleSheet("padding: 6px 12px;")
-        self.mini_btn.clicked.connect(self._switch_to_mini)
+        self.quick_theme_combo = QComboBox()
+        for name in THEMES.keys():
+            self.quick_theme_combo.addItem(name)
+        self.quick_theme_combo.setCurrentText(self.controller.config.theme if self.controller.config.theme in THEMES else "Midnight Glass")
+        self.quick_theme_combo.currentTextChanged.connect(self._on_quick_theme_changed)
+        lay.addWidget(self.quick_theme_combo)
 
-        self.settings_btn = QPushButton("Settings")
-        self.settings_btn.setStyleSheet("padding: 6px 12px;")
-        self.settings_btn.clicked.connect(self._open_settings)
+        mini_btn = QPushButton("Pop-out Mini Clock")
+        mini_btn.clicked.connect(self._switch_to_mini)
+        lay.addWidget(mini_btn)
 
-        nav_row.addWidget(self.title_lbl)
-        nav_row.addWidget(self.hotkey_pill)
-        nav_row.addStretch()
-        nav_row.addWidget(self.streak_label)
-        nav_row.addWidget(self.today_label)
-        nav_row.addWidget(self.insights_btn)
-        nav_row.addWidget(self.mini_btn)
-        nav_row.addWidget(self.settings_btn)
-        outer.addLayout(nav_row)
+        return rail
 
-        # Two-column workspace body
-        body_row = QHBoxLayout()
-        body_row.setSpacing(14)
+    def _build_studio_page(self) -> QWidget:
+        t = self._theme
+        page = QWidget()
+        root = QVBoxLayout(page)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(12)
 
-        # LEFT COLUMN: Hero Focus Card + Camera Stage + Control Dock
-        left_col = QVBoxLayout()
-        left_col.setSpacing(12)
-
-        clock_card = QFrame()
-        clock_card.setObjectName("glassCard")
-        card_layout = QVBoxLayout(clock_card)
-        card_layout.setContentsMargins(18, 14, 18, 14)
-        card_layout.setSpacing(8)
-
-        top_badge_row = QHBoxLayout()
-        self.status_badge = QLabel("●  IDLE — Ready to study")
-        self.pomo_badge = QLabel("")
-        self.pomo_badge.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 10px; padding: 4px 10px;"
-        )
-        self.pomo_badge.setVisible(False)
+        # ── TOP CONTEXT STRIP ──
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(10)
 
         self.subject_combo = QComboBox()
-        for tag in controller.config.subject_tags:
+        for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
-        self.subject_combo.setCurrentText(controller.config.active_subject)
+        self.subject_combo.setCurrentText(self.controller.config.active_subject)
         self.subject_combo.currentTextChanged.connect(self.controller.set_active_subject)
 
         self.target_combo = QComboBox()
@@ -261,202 +305,144 @@ class MainWindow(QMainWindow):
         ):
             self.target_combo.addItem(label, mins)
         self.target_combo.currentIndexChanged.connect(
-            lambda: self.controller.set_target_stop_minutes(
-                int(self.target_combo.currentData() or 0)
-            )
+            lambda: self.controller.set_target_stop_minutes(int(self.target_combo.currentData() or 0))
         )
 
-        top_badge_row.addWidget(self.status_badge)
-        top_badge_row.addStretch()
-        top_badge_row.addWidget(self.pomo_badge)
-        top_badge_row.addWidget(self.target_combo)
-        top_badge_row.addWidget(self.subject_combo)
-        card_layout.addLayout(top_badge_row)
+        goal_col = QVBoxLayout()
+        goal_col.setSpacing(3)
+        self.goal_lbl = QLabel("Daily Goal: 0% of 120m")
+        self.goal_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self.goal_bar = QProgressBar()
+        self.goal_bar.setRange(0, 100)
+        self.goal_bar.setValue(0)
+        self.goal_bar.setTextVisible(False)
+        self.goal_bar.setFixedHeight(5)
+        self.goal_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: rgba(148, 163, 184, 0.20); border: none; border-radius: 2px; }}"
+            f"QProgressBar::chunk {{ background-color: {t.accent_light}; border-radius: 2px; }}"
+        )
+        goal_col.addWidget(self.goal_lbl)
+        goal_col.addWidget(self.goal_bar)
+
+        self.ollama_badge = QLabel("● Ollama: Off")
+        self.ollama_badge.setFixedHeight(22)
+        self.inf_badge = QLabel("ON-DEVICE AI")
+        self.inf_badge.setFixedHeight(22)
+        self.inf_badge.setStyleSheet(
+            f"font-size: 9px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg}; border: 1px solid {t.accent_tint_border};"
+            "border-radius: 7px; padding: 2px 8px;"
+        )
+
+        top_bar.addWidget(self.subject_combo)
+        top_bar.addWidget(self.target_combo)
+        top_bar.addLayout(goal_col, stretch=1)
+        top_bar.addWidget(self.ollama_badge)
+        top_bar.addWidget(self.inf_badge)
+        root.addLayout(top_bar)
+
+        # ── SPLIT WORKSPACE ──
+        split = QHBoxLayout()
+        split.setSpacing(14)
+
+        # LEFT COLUMN: Hero Focus Stage + Recent Sessions
+        left_col = QVBoxLayout()
+        left_col.setSpacing(12)
+
+        hero_card = QFrame()
+        hero_card.setObjectName("stageSurface")
+        hero_lay = QVBoxLayout(hero_card)
+        hero_lay.setContentsMargins(18, 16, 18, 16)
+        hero_lay.setSpacing(10)
+
+        badge_row = QHBoxLayout()
+        self.status_badge = QLabel("●  IDLE — Ready to study")
+        self.pomo_badge = QLabel("FOCUS 50:00")
+        self.pomo_badge.setVisible(False)
+        badge_row.addWidget(self.status_badge)
+        badge_row.addStretch()
+        badge_row.addWidget(self.pomo_badge)
+        hero_lay.addLayout(badge_row)
 
         self.clock_label = QLabel("00:00:00")
         self.clock_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clock_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 54px; font-weight: 700; letter-spacing: 2px; color: {t.text_primary};"
-            "background: transparent; border: none;"
+            f"font-size: 60px; font-weight: 700; letter-spacing: 2px; color: {t.text_primary};"
         )
-        card_layout.addWidget(self.clock_label)
-
-        goal_col = QVBoxLayout()
-        goal_col.setSpacing(4)
-        self.goal_lbl = QLabel("Daily Goal: 0% of 120m")
-        self.goal_lbl.setStyleSheet(
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.goal_bar = QProgressBar()
-        self.goal_bar.setRange(0, 100)
-        self.goal_bar.setTextVisible(False)
-        self.goal_bar.setFixedHeight(6)
-        self.goal_bar.setStyleSheet(
-            f"""
-            QProgressBar {{ background-color: rgba(148, 163, 184, 0.18); border: none; border-radius: 3px; }}
-            QProgressBar::chunk {{ background-color: {t.accent_light}; border-radius: 3px; }}
-            """
-        )
-        goal_col.addWidget(self.goal_lbl)
-        goal_col.addWidget(self.goal_bar)
-        card_layout.addLayout(goal_col)
+        hero_lay.addWidget(self.clock_label)
 
         self.stops_label = QLabel("")
-        self.stops_label.setWordWrap(True)
+        self.stops_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stops_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            "font-size: 10px; font-weight: 600; color: #93C5FD;"
-            "background-color: rgba(8, 11, 17, 0.55);"
-            "border: 1px solid rgba(255, 255, 255, 0.10);"
-            "border-radius: 8px; padding: 5px 8px;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 8px; padding: 5px 10px;"
         )
         self.stops_label.setVisible(False)
-        card_layout.addWidget(self.stops_label)
+        hero_lay.addWidget(self.stops_label)
 
-        left_col.addWidget(clock_card)
+        # Clean horizontal breakdown strip (no nested card borders)
+        bd_row = QHBoxLayout()
+        bd_row.setSpacing(4)
+        away_col, _, self.away_val_label = _make_breakdown_col("Away", "#FBBF24", t.text_primary)
+        blocked_col, _, self.blocked_val_label = _make_breakdown_col("Blocked", "#FDA4AF", t.text_primary)
+        manual_col, _, self.manual_val_label = _make_breakdown_col("Manual", "#C4B5FD", t.text_primary)
+        bd_row.addWidget(away_col, stretch=1)
+        bd_row.addWidget(blocked_col, stretch=1)
+        bd_row.addWidget(manual_col, stretch=1)
+        hero_lay.addLayout(bd_row)
 
-        # Camera Stage Glass Card
-        self.preview_card = QFrame()
-        self.preview_card.setObjectName("glassCard")
-        prev_lay = QVBoxLayout(self.preview_card)
-        prev_lay.setContentsMargins(14, 10, 14, 10)
-        prev_lay.setSpacing(6)
-
-        prev_hdr = QHBoxLayout()
-        self.prev_title = QLabel("Live AI Camera")
-        self.prev_title.setFixedHeight(22)
-        self.prev_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.ollama_badge = QLabel("● Ollama: Off")
-        self.ollama_badge.setFixedHeight(22)
-        self.ollama_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.inf_badge = QLabel("ON-DEVICE AI")
-        self.inf_badge.setFixedHeight(22)
-        self.inf_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.inf_badge.setStyleSheet(
-            f"font-size: 9px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 6px; padding: 2px 8px;"
-        )
-        prev_hdr.addWidget(self.prev_title)
-        prev_hdr.addStretch()
-        prev_hdr.addWidget(self.ollama_badge)
-        prev_hdr.addWidget(self.inf_badge)
-        prev_lay.addLayout(prev_hdr)
-
-        self.preview_label = QLabel("Camera preview will appear here when started")
-        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_label.setMinimumHeight(230)
-        self.preview_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg};"
-            f"border: 1px solid {t.well_border};"
-            f"border-radius: 12px; color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
-        )
-        prev_lay.addWidget(self.preview_label, stretch=1)
-
-        prev_ftr = QHBoxLayout()
-        self.priv_note_lbl = QLabel("No frames saved to disk • Zero cloud")
-        self.priv_note_lbl.setFixedHeight(18)
-        self.priv_note_lbl.setStyleSheet(
-            f"font-size: 10px; color: {t.text_secondary}; border: none; background: transparent;"
-        )
-        self.ai_label = QLabel("Camera idle")
-        self.ai_label.setFixedHeight(18)
-        self.ai_label.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light}; border: none; background: transparent;"
-        )
-        prev_ftr.addWidget(self.priv_note_lbl)
-        prev_ftr.addStretch()
-        prev_ftr.addWidget(self.ai_label)
-        prev_lay.addLayout(prev_ftr)
-
-        self.preview_card.setVisible(controller.config.show_camera_preview)
-        left_col.addWidget(self.preview_card, stretch=1)
-
-        # Control Dock (Cap / Airtime inspired pill bar)
-        ctrl_row = QHBoxLayout()
-        ctrl_row.setSpacing(8)
+        # Primary Action Dock
+        act_row = QHBoxLayout()
+        act_row.setSpacing(8)
         self.start_btn = QPushButton("Start Study")
         self.start_btn.setObjectName("primaryBtn")
+        self.start_btn.setMinimumHeight(40)
         self.start_btn.clicked.connect(self.controller.start_session)
 
         self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setObjectName("blueBtn")
+        self.pause_btn.setMinimumHeight(40)
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
         self.lap_btn = QPushButton("+ Time Stop")
+        self.lap_btn.setMinimumHeight(40)
         self.lap_btn.setEnabled(False)
+        self.lap_btn.setToolTip("Mark a Time Stop checkpoint")
         self.lap_btn.clicked.connect(lambda: self.controller.record_time_stop())
 
         self.stop_btn = QPushButton("Stop && Save")
+        self.stop_btn.setMinimumHeight(40)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.controller.stop_and_save)
 
-        ctrl_row.addWidget(self.start_btn, stretch=2)
-        ctrl_row.addWidget(self.pause_btn, stretch=1)
-        ctrl_row.addWidget(self.lap_btn, stretch=1)
-        ctrl_row.addWidget(self.stop_btn, stretch=1)
-        left_col.addLayout(ctrl_row)
+        act_row.addWidget(self.start_btn, stretch=2)
+        act_row.addWidget(self.pause_btn, stretch=1)
+        act_row.addWidget(self.lap_btn, stretch=1)
+        act_row.addWidget(self.stop_btn, stretch=1)
+        hero_lay.addLayout(act_row)
 
-        # RIGHT COLUMN: Stat Wells + Recent Sessions Feed (Flow inspired)
-        right_col = QVBoxLayout()
-        right_col.setSpacing(12)
+        left_col.addWidget(hero_card)
 
-        stats_card = QFrame()
-        stats_card.setObjectName("glassCard")
-        stats_lay = QVBoxLayout(stats_card)
-        stats_lay.setContentsMargins(14, 12, 14, 12)
-        stats_lay.setSpacing(8)
-
-        self.stats_hdr = QLabel("Session Breakdown")
-        self.stats_hdr.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        stats_lay.addWidget(self.stats_hdr)
-
-        chips_row = QHBoxLayout()
-        chips_row.setSpacing(8)
-        away_chip, self.away_val_label = _make_stat_well("Away", "#FBBF24", t.text_primary)
-        blocked_chip, self.blocked_val_label = _make_stat_well("Blocked", "#FDA4AF", t.text_primary)
-        manual_chip, self.manual_val_label = _make_stat_well("Manual", "#C4B5FD", t.text_primary)
-        chips_row.addWidget(away_chip)
-        chips_row.addWidget(blocked_chip)
-        chips_row.addWidget(manual_chip)
-        stats_lay.addLayout(chips_row)
-        right_col.addWidget(stats_card)
-
+        # Recent Sessions list inside a single surface
         hist_card = QFrame()
-        hist_card.setObjectName("glassCard")
+        hist_card.setObjectName("stageSurface")
         hist_lay = QVBoxLayout(hist_card)
-        hist_lay.setContentsMargins(14, 12, 14, 12)
+        hist_lay.setContentsMargins(16, 12, 16, 12)
         hist_lay.setSpacing(8)
 
         hist_hdr = QHBoxLayout()
         self.hist_title = QLabel("Recent Sessions")
-        self.hist_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
+        self.hist_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_secondary};")
         self.session_count_lbl = QLabel("0 recorded")
         self.session_count_lbl.setStyleSheet(
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
             f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
         )
-        self.pomo_badge.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 10px; padding: 4px 10px;"
-        )
         hist_hdr.addWidget(self.hist_title)
-        hist_hdr.addWidget(self.session_count_lbl)
         hist_hdr.addStretch()
+        hist_hdr.addWidget(self.session_count_lbl)
         hist_lay.addLayout(hist_hdr)
 
         self.sessions_list = QListWidget()
@@ -474,52 +460,172 @@ class MainWindow(QMainWindow):
             """
         )
         hist_lay.addWidget(self.sessions_list, stretch=1)
+        left_col.addWidget(hist_card, stretch=1)
 
-        foot_row = QHBoxLayout()
-        self.preview_chk = QCheckBox("Show Camera Preview")
-        self.preview_chk.setChecked(controller.config.show_camera_preview)
+        split.addLayout(left_col, stretch=5)
+
+        # RIGHT COLUMN: Dedicated Live AI Camera Viewfinder
+        self.preview_card = QFrame()
+        self.preview_card.setObjectName("stageSurface")
+        prev_lay = QVBoxLayout(self.preview_card)
+        prev_lay.setContentsMargins(16, 14, 16, 14)
+        prev_lay.setSpacing(10)
+
+        prev_hdr = QHBoxLayout()
+        self.prev_title = QLabel("Live AI Camera")
+        self.prev_title.setFixedHeight(22)
+        self.prev_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_secondary};")
+        self.preview_chk = QCheckBox("Show Preview")
+        self.preview_chk.setChecked(self.controller.config.show_camera_preview)
         self.preview_chk.toggled.connect(self._on_preview_toggled)
-        foot_row.addWidget(self.preview_chk)
-        foot_row.addStretch()
-        hist_lay.addLayout(foot_row)
+        prev_hdr.addWidget(self.prev_title)
+        prev_hdr.addStretch()
+        prev_hdr.addWidget(self.preview_chk)
+        prev_lay.addLayout(prev_hdr)
 
-        right_col.addWidget(hist_card, stretch=1)
+        self.preview_label = QLabel("Camera preview will appear here when started")
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_label.setMinimumHeight(280)
+        self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.preview_label.setStyleSheet(
+            f"background-color: {t.well_bg}; border: none; border-radius: 14px;"
+            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+        )
+        prev_lay.addWidget(self.preview_label, stretch=1)
 
-        body_row.addLayout(left_col, stretch=3)
-        body_row.addLayout(right_col, stretch=2)
-        outer.addLayout(body_row, stretch=1)
+        prev_foot = QHBoxLayout()
+        self.ai_label = QLabel("Camera idle")
+        self.ai_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
+        self.priv_note_lbl = QLabel("Local audit snapshots every 120s • Zero cloud")
+        self.priv_note_lbl.setStyleSheet(f"font-size: 10px; color: {t.text_secondary};")
+        prev_foot.addWidget(self.ai_label)
+        prev_foot.addStretch()
+        prev_foot.addWidget(self.priv_note_lbl)
+        prev_lay.addLayout(prev_foot)
 
-        # Signals
-        self.controller.snapshot_changed.connect(self._on_snapshot)
-        self.controller.preview_frame_ready.connect(self._on_preview_frame)
-        self.controller.sessions_changed.connect(self._on_sessions_changed)
-        self.controller.pomodoro_alert.connect(self._show_tray_alert)
-        self.controller.distraction_nudge.connect(self._show_tray_alert)
-        self.controller.target_stop_reached.connect(self._show_tray_alert)
-        self.controller.ollama_status_changed.connect(self._on_ollama_status)
-        self.mini_window.expand_requested.connect(self._switch_to_main)
-        self.mini_window.pause_resume_requested.connect(self.controller.toggle_pause)
-        self.mini_window.time_stop_requested.connect(lambda: self.controller.record_time_stop())
-        self.mini_window.stop_requested.connect(self.controller.stop_and_save)
+        split.addWidget(self.preview_card, stretch=5)
+        root.addLayout(split, stretch=1)
 
-        self._setup_tray()
-        self._register_global_hotkey()
-
-        self._on_sessions_changed(self.controller.get_recent_sessions())
-        self.controller._emit_snapshot()
+        return page
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()), is_dark=get_theme(self.controller.config.theme).is_dark)
+        enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
+
+    def _set_active_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        for i, btn in enumerate(self.nav_buttons):
+            btn.setProperty("active", "true" if i == index else "false")
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        if index == 1:
+            self.insights_view.refresh()
+
+    def _on_quick_theme_changed(self, theme_name: str) -> None:
+        if theme_name == self.controller.config.theme:
+            return
+        new_cfg = replace(self.controller.config, theme=theme_name)
+        self.controller.apply_config(new_cfg)
+        self._apply_ui_theme(theme_name)
+        self.settings_view.set_config(new_cfg)
+
+    def _on_embedded_settings_saved(self, new_cfg: AppConfig) -> None:
+        self.controller.apply_config(new_cfg)
+        self._apply_ui_theme(new_cfg.theme)
+        self.quick_theme_combo.blockSignals(True)
+        self.quick_theme_combo.setCurrentText(new_cfg.theme)
+        self.quick_theme_combo.blockSignals(False)
+        self._set_active_page(0)
+
+    def _apply_ui_theme(self, theme_name: str) -> None:
+        t = get_theme(theme_name)
+        self._theme = t
+        enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
+        self.mini_window.set_theme(theme_name)
+        self.setStyleSheet(build_studio_qss(theme_name))
+        self.insights_view.apply_theme(theme_name)
+        self.settings_view.apply_theme(theme_name)
+
+        self.title_lbl.setStyleSheet(f"font-size: 19px; font-weight: 800; color: {t.text_primary};")
+        self.hotkey_pill.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 9px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 6px; padding: 3px 6px;"
+        )
+        self.today_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
+        )
+        self.streak_label.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self._rail_theme_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {t.text_secondary}; padding-left: 2px;")
+
+        self.clock_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 60px; font-weight: 700; letter-spacing: 2px; color: {t.text_primary};"
+        )
+        self.stops_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 8px; padding: 5px 10px;"
+        )
+        self.goal_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self.goal_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: rgba(148, 163, 184, 0.20); border: none; border-radius: 2px; }}"
+            f"QProgressBar::chunk {{ background-color: {t.accent_light}; border-radius: 2px; }}"
+        )
+        self.inf_badge.setStyleSheet(
+            f"font-size: 9px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg}; border: 1px solid {t.accent_tint_border};"
+            "border-radius: 7px; padding: 2px 8px;"
+        )
+        self.pomo_badge.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+            f"background-color: {t.accent_tint_bg}; border: 1px solid {t.accent_tint_border};"
+            "border-radius: 10px; padding: 4px 10px;"
+        )
+        val_style = (
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 13px; font-weight: 700; color: {t.text_primary}; background: transparent;"
+        )
+        self.away_val_label.setStyleSheet(val_style)
+        self.blocked_val_label.setStyleSheet(val_style)
+        self.manual_val_label.setStyleSheet(val_style)
+
+        self.hist_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_secondary};")
+        self.session_count_lbl.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
+        )
+        self.sessions_list.setStyleSheet(
+            f"""
+            QListWidget {{
+                background-color: {t.well_bg};
+                border: none;
+                border-radius: 12px;
+                padding: 4px;
+                color: {t.text_primary};
+            }}
+            QListWidget::item {{ border-bottom: 1px solid {t.well_border}; }}
+            QListWidget::item:selected {{ background-color: {t.accent_tint_bg}; border-radius: 6px; }}
+            """
+        )
+        self.prev_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_secondary};")
+        self.preview_label.setStyleSheet(
+            f"background-color: {t.well_bg}; border: none; border-radius: 14px;"
+            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+        )
+        self.ai_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
+        self.priv_note_lbl.setStyleSheet(f"font-size: 10px; color: {t.text_secondary};")
+        self._on_sessions_changed(self._recent_records)
 
     def _setup_tray(self) -> None:
         self.tray_icon = QSystemTrayIcon(
             self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon),
             self,
         )
-        self.tray_icon.setToolTip("FaceClock — AI Study Timer")
+        self.tray_icon.setToolTip("FaceClock — Focus Studio")
         menu = QMenu()
-        menu.addAction("Show Main Window", self._switch_to_main)
+        menu.addAction("Show Focus Studio", self._switch_to_main)
         menu.addAction("Mini Clock", self._switch_to_mini)
         menu.addAction("Pause / Resume", self.controller.toggle_pause)
         menu.addSeparator()
@@ -540,10 +646,7 @@ class MainWindow(QMainWindow):
             app.installNativeEventFilter(self._hotkey_filter)
         try:
             ok = ctypes.windll.user32.RegisterHotKey(  # type: ignore[attr-defined]
-                None,
-                _HOTKEY_ID,
-                _MOD_CONTROL | _MOD_ALT,
-                _VK_F,
+                None, _HOTKEY_ID, _MOD_CONTROL | _MOD_ALT, _VK_F
             )
             self._hotkey_registered = bool(ok)
         except Exception:
@@ -551,9 +654,7 @@ class MainWindow(QMainWindow):
 
     def _show_tray_alert(self, msg: str) -> None:
         if self.tray_icon.isVisible():
-            self.tray_icon.showMessage(
-                "FaceClock", msg, QSystemTrayIcon.MessageIcon.Information, 4000
-            )
+            self.tray_icon.showMessage("FaceClock", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
 
     def _on_pause_resume(self) -> None:
         if self.controller.machine.state == StudyState.PAUSED_MANUAL:
@@ -561,9 +662,17 @@ class MainWindow(QMainWindow):
         else:
             self.controller.pause_manual()
 
+    def _on_mini_pause_start(self) -> None:
+        if self.controller.machine.state == StudyState.IDLE:
+            self.controller.start_session()
+        else:
+            self._on_pause_resume()
+
     def _on_preview_toggled(self, checked: bool) -> None:
-        self.preview_card.setVisible(checked)
+        self.preview_label.setVisible(checked)
         self.controller.set_show_preview(checked)
+        if not checked:
+            self.preview_label.setText("Camera preview hidden")
 
     def _switch_to_mini(self) -> None:
         self.hide()
@@ -574,124 +683,19 @@ class MainWindow(QMainWindow):
         self.show()
         self.raise_()
 
-    def _open_insights(self) -> None:
-        InsightsDialog(self.controller, self).exec()
-
-    def _open_settings(self) -> None:
-        dlg = SettingsDialog(self.controller.config, self)
-        self.controller.calibration_updated.connect(dlg.update_calibration)
-        try:
-            if dlg.exec():
-                new_cfg = dlg.build_config()
-                self.controller.apply_config(new_cfg)
-                self._apply_ui_theme(new_cfg.theme)
-        finally:
-            self.controller.calibration_updated.disconnect(dlg.update_calibration)
-
-    def _apply_ui_theme(self, theme_name: str) -> None:
-        t = get_theme(theme_name)
-        enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
-        self.mini_window.set_theme(theme_name)
-        self.setStyleSheet(build_main_qss(theme_name))
-        self.clock_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 54px; font-weight: 700; letter-spacing: 2px; color: {t.text_primary};"
-            "background: transparent; border: none;"
-        )
-        self.goal_lbl.setStyleSheet(
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.today_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 10px; padding: 5px 12px;"
-        )
-        self.goal_bar.setStyleSheet(
-            f"""
-            QProgressBar {{ background-color: rgba(148, 163, 184, 0.18); border: none; border-radius: 3px; }}
-            QProgressBar::chunk {{ background-color: {t.accent_light}; border-radius: 3px; }}
-            """
-        )
-        self.inf_badge.setStyleSheet(
-            f"font-size: 9px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 6px; padding: 2px 8px;"
-        )
-        self.ai_label.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light}; border: none; background: transparent;"
-        )
-        self.priv_note_lbl.setStyleSheet(
-            f"font-size: 10px; color: {t.text_secondary}; border: none; background: transparent;"
-        )
-        self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: none;"
-            f"border-radius: 12px; color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
-        )
-        self.prev_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.stats_hdr.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.hist_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {t.text_secondary}; background: transparent; border: none;"
-        )
-        self.session_count_lbl.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
-            f"background-color: {t.well_bg}; border-radius: 8px; padding: 2px 8px;"
-        )
-        self.pomo_badge.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
-            f"background-color: {t.accent_tint_bg};"
-            f"border: 1px solid {t.accent_tint_border};"
-            "border-radius: 10px; padding: 4px 10px;"
-        )
-        self.title_lbl.setStyleSheet(
-            f"font-size: 20px; font-weight: 800; color: {t.text_primary}; background: transparent;"
-        )
-        self.hotkey_pill.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
-            f"background-color: {t.well_bg};"
-            f"border: 1px solid {t.well_border};"
-            "border-radius: 8px; padding: 3px 8px;"
-        )
-        val_style = (
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 13px; font-weight: 700; color: {t.text_primary}; border: none; background: transparent;"
-        )
-        self.away_val_label.setStyleSheet(val_style)
-        self.blocked_val_label.setStyleSheet(val_style)
-        self.manual_val_label.setStyleSheet(val_style)
-        self.sessions_list.setStyleSheet(
-            f"""
-            QListWidget {{
-                background-color: {t.well_bg};
-                border: none;
-                border-radius: 12px;
-                padding: 4px;
-                color: {t.text_primary};
-            }}
-            QListWidget::item {{ border-bottom: 1px solid {t.well_border}; }}
-            QListWidget::item:selected {{ background-color: {t.accent_tint_bg}; border-radius: 6px; }}
-            """
-        )
-
     def _on_preview_frame(self, q_image: object) -> None:
-        if isinstance(q_image, QImage):
+        if isinstance(q_image, QImage) and self.preview_chk.isChecked():
             pix = QPixmap.fromImage(q_image).scaled(
                 self.preview_label.size(),
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
             self.preview_label.setPixmap(pix)
-        else:
+        elif not self.preview_chk.isChecked():
             self.preview_label.setText("Camera preview hidden")
 
     def _on_sessions_changed(self, records: list[StudySessionRecord]) -> None:
+        self._recent_records = records
         self.sessions_list.clear()
         self.session_count_lbl.setText(f"{len(records)} recorded")
         if not records:
@@ -699,14 +703,14 @@ class MainWindow(QMainWindow):
             return
         for rec in records:
             item = QListWidgetItem()
-            widget = _build_session_item_widget(rec)
+            widget = _build_session_item_widget(rec, self._theme)
             item.setSizeHint(widget.sizeHint())
             self.sessions_list.addItem(item)
             self.sessions_list.setItemWidget(item, widget)
 
     def _on_snapshot(self, snap: UIStateSnapshot) -> None:
         self.clock_label.setText(format_duration(snap.active_seconds))
-        self.today_label.setText(f"TODAY: {format_duration(snap.today_total_seconds)}")
+        self.today_label.setText(f"Today: {format_duration(snap.today_total_seconds)}")
         self.streak_label.setText(f"{snap.streak_days}d streak")
         self.away_val_label.setText(format_duration(snap.away_seconds))
         self.blocked_val_label.setText(format_duration(snap.blocked_seconds))
@@ -724,9 +728,7 @@ class MainWindow(QMainWindow):
             done_m = int(snap.today_total_seconds // 60)
             goal_mins = int(snap.daily_goal_seconds // 60)
             rem_m = max(0, goal_mins - done_m)
-            self.goal_lbl.setText(
-                f"Daily Goal: {pct}% of {goal_mins}m  •  {done_m}m done, {rem_m}m left"
-            )
+            self.goal_lbl.setText(f"Daily Goal: {pct}% of {goal_mins}m  •  {done_m}m done, {rem_m}m left")
             self.goal_bar.setValue(pct)
         else:
             self.goal_lbl.setText("Daily Goal: Off")
@@ -740,15 +742,15 @@ class MainWindow(QMainWindow):
             self.pomo_badge.setVisible(False)
 
         badge_styles = {
-            StudyState.IDLE: ("●  IDLE — Ready to study", "rgba(255,255,255,0.08)", "#94A3B8"),
-            StudyState.STUDYING: ("●  STUDYING — Active", "rgba(16,185,129,0.20)", "#34D399"),
-            StudyState.PAUSED_AWAY: ("●  PAUSED — Away", "rgba(245,158,11,0.20)", "#FBBF24"),
+            StudyState.IDLE: ("●  IDLE — Ready to study", self._theme.well_bg, self._theme.text_secondary),
+            StudyState.STUDYING: ("●  STUDYING — Focused", "rgba(16,185,129,0.18)", "#34D399" if self._theme.is_dark else "#059669"),
+            StudyState.PAUSED_AWAY: ("●  PAUSED — Away", "rgba(245,158,11,0.18)", "#FBBF24" if self._theme.is_dark else "#D97706"),
             StudyState.PAUSED_BLOCKED_APP: (
                 f"●  PAUSED — {snap.blocked_reason or 'Blocked'}",
-                "rgba(244,63,94,0.22)",
-                "#FDA4AF",
+                "rgba(244,63,94,0.20)",
+                "#FDA4AF" if self._theme.is_dark else "#E11D48",
             ),
-            StudyState.PAUSED_MANUAL: ("●  PAUSED — Manual", "rgba(139,92,246,0.22)", "#C4B5FD"),
+            StudyState.PAUSED_MANUAL: ("●  PAUSED — Manual", "rgba(139,92,246,0.20)", "#C4B5FD" if self._theme.is_dark else "#7C3AED"),
         }
         text, bg, fg = badge_styles[snap.state]
         self.status_badge.setText(text)
@@ -780,17 +782,17 @@ class MainWindow(QMainWindow):
 
     def _on_ollama_status(self, status: str) -> None:
         if status.startswith("Connected"):
-            bg, fg = "rgba(16, 185, 129, 0.18)", "#34D399"
+            bg, fg = "rgba(16, 185, 129, 0.18)", ("#34D399" if self._theme.is_dark else "#059669")
         elif status.startswith("Starting"):
-            bg, fg = "rgba(245, 158, 11, 0.18)", "#FBBF24"
+            bg, fg = "rgba(245, 158, 11, 0.18)", ("#FBBF24" if self._theme.is_dark else "#D97706")
         elif status == "Offline":
-            bg, fg = "rgba(244, 63, 94, 0.20)", "#FDA4AF"
+            bg, fg = "rgba(244, 63, 94, 0.20)", ("#FDA4AF" if self._theme.is_dark else "#E11D48")
         else:
-            bg, fg = "rgba(255, 255, 255, 0.06)", "#94A3B8"
+            bg, fg = self._theme.well_bg, self._theme.text_secondary
         self.ollama_badge.setText(f"● Ollama: {status}")
         self.ollama_badge.setStyleSheet(
             f"font-size: 9px; font-weight: 700; color: {fg}; background-color: {bg};"
-            "border-radius: 6px; padding: 2px 7px;"
+            "border-radius: 6px; padding: 2px 8px;"
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:

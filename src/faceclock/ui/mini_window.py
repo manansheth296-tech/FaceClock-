@@ -1,4 +1,4 @@
-"""Compact always-on-top frameless floating study clock (Stitch Fluent Focus Kinetic)."""
+"""Compact always-on-top floating Focus Studio HUD."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _format_short_hm(seconds: float) -> str:
 
 
 class MiniClockWindow(QWidget):
-    """Draggable 268x114 always-on-top companion HUD matching the Stitch design."""
+    """Draggable always-on-top floating study pill."""
 
     expand_requested = Signal()
     pause_resume_requested = Signal()
@@ -40,7 +40,7 @@ class MiniClockWindow(QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(288, 116)
+        self.setFixedSize(300, 108)
         self._drag_pos: QPoint | None = None
         self._theme = get_theme(theme_name)
 
@@ -49,74 +49,71 @@ class MiniClockWindow(QWidget):
 
         self.card = QFrame()
         self.card.setObjectName("miniCard")
-        self._apply_card_style(self._theme.card_border)
         outer.addWidget(self.card)
 
         layout = QVBoxLayout(self.card)
-        layout.setContentsMargins(12, 9, 12, 9)
-        layout.setSpacing(4)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(6)
 
+        # Top status + Studio expand button
         top_row = QHBoxLayout()
         top_row.setSpacing(6)
         self.status_label = QLabel("● Idle")
-        self.status_label.setStyleSheet("font-size: 11px; font-weight: 700; color: #8c909f;")
-
-        self.expand_btn = QPushButton("↗ Main")
-        self.expand_btn.setToolTip("Return to Main Window")
-        self.expand_btn.setStyleSheet("padding: 2px 7px; font-size: 10px;")
+        self.status_label.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; color: {self._theme.text_secondary};"
+        )
+        self.today_pill = QLabel("Today 0h 00m")
+        self.today_pill.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {self._theme.text_secondary};"
+        )
+        self.expand_btn = QPushButton("↗ Studio")
+        self.expand_btn.setFixedHeight(22)
         self.expand_btn.clicked.connect(self.expand_requested.emit)
-
         top_row.addWidget(self.status_label)
         top_row.addStretch()
+        top_row.addWidget(self.today_pill)
         top_row.addWidget(self.expand_btn)
         layout.addLayout(top_row)
 
+        # Middle: Hero timer + hint
         mid_row = QHBoxLayout()
         self.time_label = QLabel("00:00:00")
         self.time_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 25px; font-weight: 700; color: {self._theme.text_primary};"
+            f"font-size: 26px; font-weight: 700; color: {self._theme.text_primary};"
         )
-
-        today_col = QVBoxLayout()
-        today_col.setSpacing(0)
-        self.today_val = QLabel("0h 00m")
-        self.today_val.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.today_val.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {self._theme.text_primary};")
-        self.today_cap = QLabel("TODAY")
-        self.today_cap.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.today_cap.setStyleSheet(f"font-size: 9px; font-weight: 700; color: {self._theme.text_secondary};")
-        today_col.addWidget(self.today_val)
-        today_col.addWidget(self.today_cap)
-
+        self.hint_label = QLabel("Standby")
+        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.hint_label.setStyleSheet(
+            f"font-size: 10px; font-weight: 600; color: {self._theme.text_secondary};"
+        )
         mid_row.addWidget(self.time_label)
         mid_row.addStretch()
-        mid_row.addLayout(today_col)
+        mid_row.addWidget(self.hint_label)
         layout.addLayout(mid_row)
 
+        # Bottom controls
         bot_row = QHBoxLayout()
-        bot_row.setSpacing(5)
-        self.pause_btn = QPushButton("Pause")
+        bot_row.setSpacing(6)
+        self.pause_btn = QPushButton("Start")
+        self.pause_btn.setObjectName("miniPrimaryBtn")
         self.pause_btn.clicked.connect(self.pause_resume_requested.emit)
         self.lap_btn = QPushButton("+ Stop")
         self.lap_btn.setToolTip("Mark a Time Stop checkpoint")
         self.lap_btn.clicked.connect(self.time_stop_requested.emit)
         self.end_btn = QPushButton("End")
         self.end_btn.clicked.connect(self.stop_requested.emit)
-        self.hint_label = QLabel("Standby")
-        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {self._theme.text_secondary};")
 
-        bot_row.addWidget(self.pause_btn)
+        bot_row.addWidget(self.pause_btn, stretch=1)
         bot_row.addWidget(self.lap_btn)
         bot_row.addWidget(self.end_btn)
-        bot_row.addStretch()
-        bot_row.addWidget(self.hint_label)
         layout.addLayout(bot_row)
+
+        self._apply_card_style(self._theme.card_border)
 
     def _apply_card_style(self, border_color: str) -> None:
         t = self._theme
-        disabled_fg = "rgba(148, 163, 184, 0.72)" if t.is_dark else "rgba(71, 85, 105, 0.72)"
+        disabled_fg = "rgba(148, 163, 184, 0.65)" if t.is_dark else "rgba(71, 85, 105, 0.65)"
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
@@ -126,7 +123,7 @@ class MiniClockWindow(QWidget):
                     stop:1 {t.card_bot}
                 );
                 border: 1px solid {border_color};
-                border-radius: 14px;
+                border-radius: 16px;
             }}
             QLabel {{
                 background: transparent;
@@ -138,22 +135,36 @@ class MiniClockWindow(QWidget):
                 background-color: {t.btn_bg};
                 color: {t.text_primary};
                 border: 1px solid {t.btn_border};
-                border-radius: 7px;
+                border-radius: 8px;
                 padding: 3px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
-            QPushButton:disabled {{ color: {disabled_fg}; background-color: {t.well_bg}; border-color: {t.well_border}; }}
+            QPushButton:disabled {{
+                color: {disabled_fg};
+                background-color: {t.well_bg};
+                border-color: {t.well_border};
+            }}
+            QPushButton#miniPrimaryBtn {{
+                background-color: {t.accent_tint_bg};
+                color: {t.accent_light};
+                border: 1px solid {t.accent_tint_border};
+                font-weight: 700;
+            }}
+            QPushButton#miniPrimaryBtn:hover {{
+                background-color: {t.accent_dark};
+                color: {t.accent_btn_text};
+            }}
             """
         )
-        if hasattr(self, "time_label"):
-            self.time_label.setStyleSheet(
-                "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-                f"font-size: 25px; font-weight: 700; color: {t.text_primary};"
-            )
-            self.today_val.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_primary};")
-            self.today_cap.setStyleSheet(f"font-size: 9px; font-weight: 700; color: {t.text_secondary};")
+        self.time_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 26px; font-weight: 700; color: {t.text_primary};"
+        )
+        self.today_pill.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+        )
 
     def set_theme(self, theme_name: str) -> None:
         self._theme = get_theme(theme_name)
@@ -185,18 +196,16 @@ class MiniClockWindow(QWidget):
 
     def update_snapshot(self, snap: UIStateSnapshot) -> None:
         self.time_label.setText(format_duration(snap.active_seconds))
-        self.today_val.setText(_format_short_hm(snap.today_total_seconds))
+        self.today_pill.setText(f"Today {_format_short_hm(snap.today_total_seconds)}")
 
         status_map = {
-            StudyState.IDLE: ("● Idle", "#94A3B8", "Standby", "rgba(255, 255, 255, 0.16)"),
-            StudyState.STUDYING: ("● Studying", "#34D399", "Active", "rgba(52, 211, 153, 0.55)"),
-            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24", "Auto-paused", "rgba(251, 191, 36, 0.55)"),
-            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF", "Distraction", "rgba(253, 164, 175, 0.65)"),
-            StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD", "Manual halt", "rgba(196, 181, 253, 0.55)"),
+            StudyState.IDLE: ("● Idle", self._theme.text_secondary, "Standby", self._theme.card_border),
+            StudyState.STUDYING: ("● Focused", "#34D399" if self._theme.is_dark else "#059669", "Active", "rgba(52, 211, 153, 0.55)"),
+            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24" if self._theme.is_dark else "#D97706", "Auto-paused", "rgba(251, 191, 36, 0.55)"),
+            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF" if self._theme.is_dark else "#E11D48", "Distraction", "rgba(253, 164, 175, 0.65)"),
+            StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD" if self._theme.is_dark else "#7C3AED", "Manual halt", "rgba(196, 181, 253, 0.55)"),
         }
         text, color, hint, border_color = status_map[snap.state]
-        if snap.state == StudyState.IDLE:
-            border_color = self._theme.card_border
         self._apply_card_style(border_color)
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {color};")
@@ -210,10 +219,7 @@ class MiniClockWindow(QWidget):
         self.lap_btn.setEnabled(not is_idle)
         if is_idle:
             self.pause_btn.setText("Start")
-            self.pause_btn.setEnabled(True)
         elif snap.state == StudyState.PAUSED_MANUAL:
             self.pause_btn.setText("Resume")
-            self.pause_btn.setEnabled(True)
         else:
             self.pause_btn.setText("Pause")
-            self.pause_btn.setEnabled(True)
