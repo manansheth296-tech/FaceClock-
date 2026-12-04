@@ -392,9 +392,12 @@ class MainWindow(QMainWindow):
         # Clean horizontal breakdown strip (no nested card borders)
         bd_row = QHBoxLayout()
         bd_row.setSpacing(4)
-        away_col, _, self.away_val_label = _make_breakdown_col("Away", "#FBBF24", t.text_primary)
-        blocked_col, _, self.blocked_val_label = _make_breakdown_col("Blocked", "#FDA4AF", t.text_primary)
-        manual_col, _, self.manual_val_label = _make_breakdown_col("Manual", "#C4B5FD", t.text_primary)
+        away_c = "#FBBF24" if t.is_dark else "#B45309"
+        blk_c = "#FDA4AF" if t.is_dark else "#BE123C"
+        man_c = "#C4B5FD" if t.is_dark else "#6D28D9"
+        away_col, self.away_title_lbl, self.away_val_label = _make_breakdown_col("Away", away_c, t.text_primary)
+        blocked_col, self.blocked_title_lbl, self.blocked_val_label = _make_breakdown_col("Blocked", blk_c, t.text_primary)
+        manual_col, self.manual_title_lbl, self.manual_val_label = _make_breakdown_col("Manual", man_c, t.text_primary)
         bd_row.addWidget(away_col, stretch=1)
         bd_row.addWidget(blocked_col, stretch=1)
         bd_row.addWidget(manual_col, stretch=1)
@@ -624,7 +627,14 @@ class MainWindow(QMainWindow):
         )
         self.ai_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
         self.priv_note_lbl.setStyleSheet(f"font-size: 10px; color: {t.text_secondary};")
+        away_c = "#FBBF24" if t.is_dark else "#B45309"
+        blk_c = "#FDA4AF" if t.is_dark else "#BE123C"
+        man_c = "#C4B5FD" if t.is_dark else "#6D28D9"
+        self.away_title_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {away_c}; background: transparent;")
+        self.blocked_title_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {blk_c}; background: transparent;")
+        self.manual_title_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {man_c}; background: transparent;")
         self._on_sessions_changed(self._recent_records)
+        self.controller._emit_snapshot()
 
     def _setup_tray(self) -> None:
         self.tray_icon = QSystemTrayIcon(

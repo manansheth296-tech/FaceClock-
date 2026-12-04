@@ -362,6 +362,23 @@ QTabBar::tab:selected {{
     color: {t.accent_light};
     border: 1px solid {t.accent_tint_border};
 }}
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {t.well_bg};
+    border-radius: 2px;
+}}
+QSlider::sub-page:horizontal {{
+    background: {t.accent_light};
+    border-radius: 2px;
+}}
+QSlider::handle:horizontal {{
+    background: {t.text_primary};
+    border: 2px solid {t.accent_light};
+    width: 12px;
+    height: 12px;
+    margin: -5px 0;
+    border-radius: 7px;
+}}
 """
 
 

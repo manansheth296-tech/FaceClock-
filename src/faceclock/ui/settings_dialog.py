@@ -107,8 +107,8 @@ class SettingsView(QWidget):
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(9)
 
         sec1 = QLabel("AI Vision & Camera")
         sec1.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
@@ -266,13 +266,15 @@ class SettingsView(QWidget):
         self.minimize_mini_chk.setChecked(config.minimize_to_mini_clock)
         root.addWidget(self.minimize_mini_chk)
 
-        self.notify_chk = QCheckBox("Enable desktop notifications (Pomodoro, Wake-up, Nudges)")
+        notif_row = QHBoxLayout()
+        self.notify_chk = QCheckBox("Enable desktop notifications")
         self.notify_chk.setChecked(config.enable_notifications)
-        root.addWidget(self.notify_chk)
-
-        self.streak_rem_chk = QCheckBox("Enable daily streak reminder notification")
+        self.streak_rem_chk = QCheckBox("Daily streak reminder")
         self.streak_rem_chk.setChecked(config.enable_streak_reminder)
-        root.addWidget(self.streak_rem_chk)
+        notif_row.addWidget(self.notify_chk)
+        notif_row.addWidget(self.streak_rem_chk)
+        notif_row.addStretch()
+        root.addLayout(notif_row)
         root.addStretch()
 
         scroll.setWidget(page)
@@ -283,8 +285,8 @@ class SettingsView(QWidget):
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(14, 12, 14, 12)
+        root.setSpacing(9)
 
         sec2 = QLabel("Focus Profiles & Distraction Blocking")
         sec2.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
