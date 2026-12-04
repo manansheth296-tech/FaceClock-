@@ -113,6 +113,11 @@ def check_frame_with_ollama(
             "prompt": VLM_PROMPT,
             "images": [img_b64],
             "stream": False,
+            "keep_alive": "15m",
+            "options": {
+                "num_gpu": 99,
+                "num_ctx": 1024,
+            },
         }
     ).encode("utf-8")
 

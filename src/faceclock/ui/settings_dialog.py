@@ -261,6 +261,18 @@ class SettingsView(QWidget):
         theme_row.addWidget(theme_lbl)
         theme_row.addWidget(self.theme_combo, stretch=1)
         root.addLayout(theme_row)
+
+        self.minimize_mini_chk = QCheckBox("Minimize main window to Mini Clock instead of taskbar")
+        self.minimize_mini_chk.setChecked(config.minimize_to_mini_clock)
+        root.addWidget(self.minimize_mini_chk)
+
+        self.notify_chk = QCheckBox("Enable desktop notifications (Pomodoro, Wake-up, Nudges)")
+        self.notify_chk.setChecked(config.enable_notifications)
+        root.addWidget(self.notify_chk)
+
+        self.streak_rem_chk = QCheckBox("Enable daily streak reminder notification")
+        self.streak_rem_chk.setChecked(config.enable_streak_reminder)
+        root.addWidget(self.streak_rem_chk)
         root.addStretch()
 
         scroll.setWidget(page)
@@ -392,6 +404,9 @@ class SettingsView(QWidget):
         self.snap_chk.setChecked(True)
         self.snap_interval_spin.setValue(120)
         self.theme_combo.setCurrentText("Midnight Glass")
+        self.minimize_mini_chk.setChecked(False)
+        self.notify_chk.setChecked(True)
+        self.streak_rem_chk.setChecked(True)
         self.profile_combo.setCurrentText("Deep Study")
         self.proc_edit.setPlainText("\n".join(DEFAULT_BLOCKED_PROCESSES))
         self.kw_edit.setPlainText("\n".join(DEFAULT_BLOCKED_WINDOW_KEYWORDS))
@@ -429,6 +444,9 @@ class SettingsView(QWidget):
             enable_study_snapshots=self.snap_chk.isChecked(),
             snapshot_interval_seconds=float(self.snap_interval_spin.value()),
             theme=self.theme_combo.currentText(),
+            minimize_to_mini_clock=self.minimize_mini_chk.isChecked(),
+            enable_notifications=self.notify_chk.isChecked(),
+            enable_streak_reminder=self.streak_rem_chk.isChecked(),
             active_profile=self.profile_combo.currentText(),
             blocked_processes=processes,
             blocked_window_keywords=keywords,

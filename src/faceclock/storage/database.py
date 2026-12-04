@@ -176,49 +176,89 @@ class SessionDatabase:
             for r in rows
         ]
 
+    @staticmethod
+    def _split_session_across_days(
+        started_at_iso: str,
+        ended_at_iso: str,
+        active_s: float,
+        away_s: float,
+        blocked_s: float,
+    ) -> dict[str, tuple[float, float, float]]:
+        """Proportionally split a session across each calendar date it spans."""
+        try:
+            start_dt = datetime.fromisoformat(started_at_iso)
+            end_dt = datetime.fromisoformat(ended_at_iso)
+        except ValueError:
+            day = started_at_iso[:10]
+            return {day: (active_s, away_s, blocked_s)}
+
+        if end_dt <= start_dt or start_dt.date() == end_dt.date():
+            day = start_dt.date().isoformat()
+            return {day: (active_s, away_s, blocked_s)}
+
+        total_wall = (end_dt - start_dt).total_seconds()
+        if total_wall <= 0:
+            day = start_dt.date().isoformat()
+            return {day: (active_s, away_s, blocked_s)}
+
+        result: dict[str, tuple[float, float, float]] = {}
+        cursor = start_dt
+        while cursor.date() <= end_dt.date():
+            next_midnight = datetime.combine(cursor.date() + timedelta(days=1), datetime.min.time())
+            slice_end = min(end_dt, next_midnight)
+            frac = max(0.0, (slice_end - cursor).total_seconds() / total_wall)
+            result[cursor.date().isoformat()] = (
+                active_s * frac,
+                away_s * frac,
+                blocked_s * frac,
+            )
+            if slice_end >= end_dt:
+                break
+            cursor = next_midnight
+        return result
+
+    def _aggregate_by_day(self) -> dict[str, tuple[float, float, float]]:
+        rows = self._conn.execute(
+            """
+            SELECT started_at, ended_at, active_study_seconds, paused_away_seconds, paused_blocked_seconds
+            FROM sessions
+            """
+        ).fetchall()
+        totals: dict[str, tuple[float, float, float]] = {}
+        for r in rows:
+            parts = self._split_session_across_days(
+                str(r["started_at"]),
+                str(r["ended_at"]),
+                float(r["active_study_seconds"]),
+                float(r["paused_away_seconds"]),
+                float(r["paused_blocked_seconds"]),
+            )
+            for day, (act, awy, blk) in parts.items():
+                p_act, p_awy, p_blk = totals.get(day, (0.0, 0.0, 0.0))
+                totals[day] = (p_act + act, p_awy + awy, p_blk + blk)
+        return totals
+
     def get_today_study_seconds(self, today: datetime | None = None) -> float:
         """Return total active study seconds recorded on the given local date."""
-        ref = today or datetime.now()
-        date_prefix = ref.strftime("%Y-%m-%d")
-        row = self._conn.execute(
-            """
-            SELECT COALESCE(SUM(active_study_seconds), 0.0) AS total
-            FROM sessions
-            WHERE started_at LIKE ?
-            """,
-            (f"{date_prefix}%",),
-        ).fetchone()
-        return float(row["total"]) if row is not None else 0.0
+        ref = (today or datetime.now()).date().isoformat()
+        return self._aggregate_by_day().get(ref, (0.0, 0.0, 0.0))[0]
 
     def get_daily_stats(self, days: int = 7, today: datetime | None = None) -> list[DailyStudyStat]:
         """Return daily study totals for the last N days (oldest to newest)."""
         ref = (today or datetime.now()).date()
         start_date = ref - timedelta(days=days - 1)
-        rows = self._conn.execute(
-            """
-            SELECT
-                substr(started_at, 1, 10) AS day,
-                COALESCE(SUM(active_study_seconds), 0.0) AS active_s,
-                COALESCE(SUM(paused_away_seconds), 0.0) AS away_s,
-                COALESCE(SUM(paused_blocked_seconds), 0.0) AS blocked_s
-            FROM sessions
-            WHERE substr(started_at, 1, 10) >= ?
-            GROUP BY day
-            """,
-            (start_date.isoformat(),),
-        ).fetchall()
-        by_day = {str(r["day"]): r for r in rows}
+        by_day = self._aggregate_by_day()
 
         stats: list[DailyStudyStat] = []
         for offset in range(days):
             d = (start_date + timedelta(days=offset)).isoformat()
-            row = by_day.get(d)
+            act, awy, blk = by_day.get(d, (0.0, 0.0, 0.0))
             stats.append(
                 DailyStudyStat(
                     date_str=d,
-                    active_seconds=float(row["active_s"]) if row else 0.0,
-                    away_seconds=float(row["away_s"]) if row else 0.0,
-                    blocked_seconds=float(row["blocked_s"]) if row else 0.0,
+                    active_seconds=act,
+                    away_seconds=awy,
+                    blocked_seconds=blk,
                 )
             )
         return stats
@@ -230,14 +270,8 @@ class SessionDatabase:
     ) -> int:
         """Count consecutive days meeting the study goal (or >60s if goal is 0)."""
         threshold = max(60.0, daily_goal_seconds) if daily_goal_seconds > 0 else 60.0
-        rows = self._conn.execute(
-            """
-            SELECT substr(started_at, 1, 10) AS day, SUM(active_study_seconds) AS total
-            FROM sessions
-            GROUP BY day
-            """
-        ).fetchall()
-        totals = {str(r["day"]): float(r["total"]) for r in rows}
+        by_day = self._aggregate_by_day()
+        totals = {day: vals[0] for day, vals in by_day.items()}
 
         ref_date = (today or datetime.now()).date()
         streak = 0

@@ -120,3 +120,24 @@ def test_presence_worker_is_valid_frame() -> None:
     rng = np.random.default_rng(42)
     textured = rng.integers(20, 220, size=(480, 640, 3), dtype=np.uint8)
     assert PresenceWorker._is_valid_frame(None, True, textured) is True  # type: ignore[arg-type]
+
+
+def test_overnight_session_splits_across_dates(tmp_path: Path) -> None:
+    db = SessionDatabase(tmp_path / "overnight.db")
+    try:
+        dec3_night = datetime(2026, 12, 3, 22, 0, 0)
+        dec4_morning = datetime(2026, 12, 4, 6, 0, 0)
+        # 8h wall clock: 2h on Dec 3 (25%), 6h on Dec 4 (75%); 6h active -> 1.5h / 4.5h
+        db.save_session(
+            started_at=dec3_night,
+            ended_at=dec4_morning,
+            active_study_seconds=21600.0,
+            paused_away_seconds=0.0,
+            paused_blocked_seconds=0.0,
+            paused_manual_seconds=0.0,
+            subject="Overnight",
+        )
+        assert abs(db.get_today_study_seconds(today=dec3_night) - 5400.0) < 1.0
+        assert abs(db.get_today_study_seconds(today=dec4_morning) - 16200.0) < 1.0
+    finally:
+        db.close()

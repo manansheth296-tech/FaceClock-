@@ -189,6 +189,22 @@ class PresenceWorker(QThread):
             phone_hold_ticks = 0
             pending_frame = first_frame
             failed_since: float | None = None
+            prev_small_gray: np.ndarray | None = None
+            frozen_since: float | None = None
+
+            def _switch_to_backup(reason_msg: str) -> bool:
+                nonlocal cap, pending_frame, using_backup, failed_since, prev_small_gray, frozen_since
+                cap.release()
+                self.presence_updated.emit(False, reason_msg, None)
+                cap, pending_frame = self._connect_with_timeout(backup_idx, timeout_s)
+                if cap is None:
+                    self.presence_updated.emit(False, "Backup camera unavailable", None)
+                    return False
+                using_backup = True
+                failed_since = None
+                prev_small_gray = None
+                frozen_since = None
+                return True
 
             while self._running:
                 if pending_frame is not None:
@@ -206,18 +222,10 @@ class PresenceWorker(QThread):
                         and backup_idx != primary_idx
                         and now_t - failed_since >= timeout_s
                     ):
-                        cap.release()
-                        self.presence_updated.emit(
-                            False,
-                            f"Camera {primary_idx} disconnected — switching to backup {backup_idx}...",
-                            None,
-                        )
-                        cap, pending_frame = self._connect_with_timeout(backup_idx, timeout_s)
-                        if cap is None:
-                            self.presence_updated.emit(False, "Backup camera unavailable", None)
+                        if not _switch_to_backup(
+                            f"Camera {primary_idx} disconnected — switching to backup {backup_idx}..."
+                        ):
                             return
-                        using_backup = True
-                        failed_since = None
                         continue
 
                     self.presence_updated.emit(False, "Camera reconnecting...", None)
@@ -225,6 +233,24 @@ class PresenceWorker(QThread):
                     continue
 
                 failed_since = None
+
+                # Detect frozen/static frames from Phone Link / Virtual Camera disconnects
+                curr_small_gray = cv2.cvtColor(cv2.resize(frame, (64, 48)), cv2.COLOR_BGR2GRAY)
+                if prev_small_gray is not None and not using_backup and backup_idx != primary_idx:
+                    diff_mean = float(np.mean(cv2.absdiff(curr_small_gray, prev_small_gray)))
+                    now_t = time.monotonic()
+                    if diff_mean < 0.25:
+                        if frozen_since is None:
+                            frozen_since = now_t
+                        elif now_t - frozen_since >= timeout_s:
+                            if not _switch_to_backup(
+                                f"Camera {primary_idx} frozen — switching to backup {backup_idx}..."
+                            ):
+                                return
+                            continue
+                    else:
+                        frozen_since = None
+                prev_small_gray = curr_small_gray
 
                 frame = cv2.flip(frame, 1)
                 with self._frame_lock:

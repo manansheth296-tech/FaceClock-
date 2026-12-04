@@ -107,13 +107,16 @@ class AppConfig:
     blocked_window_keywords: list[str] = field(
         default_factory=lambda: list(DEFAULT_BLOCKED_WINDOW_KEYWORDS)
     )
-    check_all_visible_windows: bool = False
+    check_all_visible_windows: bool = True
     app_poll_interval_seconds: float = 2.0
     distraction_nudge_seconds: float = 15.0
 
-    # UI preferences
+    # UI & Notification preferences
     theme: str = "Midnight Glass"
     always_on_top_mini: bool = True
+    minimize_to_mini_clock: bool = False
+    enable_notifications: bool = True
+    enable_streak_reminder: bool = True
     show_camera_preview: bool = True
 
     @classmethod

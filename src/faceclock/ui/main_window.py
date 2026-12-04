@@ -6,7 +6,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import replace
 
-from PySide6.QtCore import QAbstractNativeEventFilter, Qt
+from PySide6.QtCore import QAbstractNativeEventFilter, QEvent, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QImage, QPixmap, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -212,6 +212,7 @@ class MainWindow(QMainWindow):
         self._register_global_hotkey()
         self._set_active_page(0)
         self._on_sessions_changed(self.controller.get_recent_sessions())
+        QTimer.singleShot(3000, self._maybe_send_streak_reminder)
 
     def _build_nav_rail(self) -> QFrame:
         t = self._theme
@@ -660,8 +661,33 @@ class MainWindow(QMainWindow):
             self._hotkey_registered = False
 
     def _show_tray_alert(self, msg: str) -> None:
-        if self.tray_icon.isVisible():
+        if self.controller.config.enable_notifications and self.tray_icon.isVisible():
             self.tray_icon.showMessage("FaceClock", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
+
+    def _maybe_send_streak_reminder(self) -> None:
+        cfg = self.controller.config
+        if not (cfg.enable_notifications and cfg.enable_streak_reminder):
+            return
+        if self.controller._today_saved_seconds >= 60:
+            return
+        streak = self.controller._streak_days
+        if streak > 0:
+            self._show_tray_alert(f"Keep your {streak}-day study streak alive today!")
+        else:
+            self._show_tray_alert("Ready to start your study streak today?")
+
+    def _minimize_to_mini(self) -> None:
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self._switch_to_mini()
+
+    def changeEvent(self, event: QEvent) -> None:
+        if (
+            event.type() == QEvent.Type.WindowStateChange
+            and self.isMinimized()
+            and self.controller.config.minimize_to_mini_clock
+        ):
+            QTimer.singleShot(0, self._minimize_to_mini)
+        super().changeEvent(event)
 
     def _on_eye_wakeup(self, msg: str) -> None:
         self.ambient_mixer.trigger_wakeup_alarm()

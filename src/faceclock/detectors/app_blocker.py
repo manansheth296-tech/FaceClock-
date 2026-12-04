@@ -49,9 +49,9 @@ def get_visible_window_titles() -> list[str]:
         enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
 
         def callback(hwnd: int, _lparam: int) -> bool:
-            if user32.IsWindowVisible(hwnd):
+            if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
                 title = _get_window_title(hwnd)
-                if title:
+                if title and "faceclock" not in title.lower():
                     titles.append(title)
             return True
 
@@ -72,9 +72,11 @@ def find_blocked_reason(
 ) -> str | None:
     """Return a human-readable block reason if a blocked app or window is detected."""
     proc_set = process_names if process_names is not None else get_running_process_names()
+    proc_stems = {p[:-4] if p.endswith(".exe") else p for p in proc_set}
     for proc in blocked_processes:
         normalized = proc.strip().lower()
-        if normalized and normalized in proc_set:
+        stem = normalized[:-4] if normalized.endswith(".exe") else normalized
+        if normalized and (normalized in proc_set or stem in proc_stems):
             return f"App: {proc.strip()}"
 
     keywords = [kw.strip().lower() for kw in blocked_window_keywords if kw.strip()]

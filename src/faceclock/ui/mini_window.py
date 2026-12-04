@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QMouseEvent, QShowEvent
+from PySide6.QtGui import QGuiApplication, QMouseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -184,9 +184,16 @@ class MiniClockWindow(QWidget):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
             new_pos = event.globalPosition().toPoint() - self._drag_pos
-            screen = self.screen().availableGeometry()
-            clamped_x = max(screen.left(), min(new_pos.x(), screen.right() - self.width()))
-            clamped_y = max(screen.top(), min(new_pos.y(), screen.bottom() - self.height()))
+            primary = QGuiApplication.primaryScreen()
+            bounds = primary.virtualGeometry() if primary is not None else self.screen().availableGeometry()
+            target_screen = QGuiApplication.screenAt(event.globalPosition().toPoint())
+            if target_screen is not None:
+                avail = target_screen.availableGeometry()
+                clamped_x = max(bounds.left(), min(new_pos.x(), bounds.right() - self.width()))
+                clamped_y = max(avail.top(), min(new_pos.y(), avail.bottom() - self.height()))
+            else:
+                clamped_x = max(bounds.left(), min(new_pos.x(), bounds.right() - self.width()))
+                clamped_y = max(bounds.top(), min(new_pos.y(), bounds.bottom() - self.height()))
             self.move(clamped_x, clamped_y)
             event.accept()
 
