@@ -1,4 +1,4 @@
-"""Compact always-on-top floating Focus Studio HUD."""
+"""Version 3 compact always-on-top floating Mini Clock HUD."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _format_short_hm(seconds: float) -> str:
 
 
 class MiniClockWindow(QWidget):
-    """Draggable always-on-top floating study pill."""
+    """Draggable always-on-top floating study pill with pause reason & quick recovery."""
 
     expand_requested = Signal()
     pause_resume_requested = Signal()
@@ -42,7 +42,7 @@ class MiniClockWindow(QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(300, 108)
+        self.setFixedSize(320, 118)
         self._drag_pos: QPoint | None = None
         self._theme = get_theme(theme_name)
 
@@ -57,17 +57,10 @@ class MiniClockWindow(QWidget):
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(6)
 
-        # Top status + Studio expand button
         top_row = QHBoxLayout()
         top_row.setSpacing(6)
         self.status_label = QLabel("● Idle")
-        self.status_label.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {self._theme.text_secondary};"
-        )
         self.today_pill = QLabel("Today 0h 00m")
-        self.today_pill.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; color: {self._theme.text_secondary};"
-        )
         self.expand_btn = QPushButton("↗ Studio")
         self.expand_btn.setFixedHeight(22)
         self.expand_btn.clicked.connect(self.expand_requested.emit)
@@ -77,32 +70,20 @@ class MiniClockWindow(QWidget):
         top_row.addWidget(self.expand_btn)
         layout.addLayout(top_row)
 
-        # Middle: Hero timer + hint
         mid_row = QHBoxLayout()
         self.time_label = QLabel("00:00:00")
-        self.time_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 26px; font-weight: 700; color: {self._theme.text_primary};"
-        )
         self.hint_label = QLabel("Standby")
         self.hint_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.hint_label.setStyleSheet(
-            f"font-size: 10px; font-weight: 600; color: {self._theme.text_secondary};"
-        )
         mid_row.addWidget(self.time_label)
         mid_row.addStretch()
         mid_row.addWidget(self.hint_label)
         layout.addLayout(mid_row)
 
-        # Bottom controls
         bot_row = QHBoxLayout()
-        bot_row.setSpacing(6)
+        bot_row.setSpacing(5)
         self.pause_btn = QPushButton("Start")
         self.pause_btn.setObjectName("miniPrimaryBtn")
         self.pause_btn.clicked.connect(self.pause_resume_requested.emit)
-        self.lap_btn = QPushButton("+ Check")
-        self.lap_btn.setToolTip("Mark a study checkpoint")
-        self.lap_btn.clicked.connect(self.time_stop_requested.emit)
         self.add_back_btn = QPushButton("+Time")
         self.add_back_btn.setToolTip("Add false-pause time back")
         self.add_back_btn.setVisible(False)
@@ -111,6 +92,9 @@ class MiniClockWindow(QWidget):
         self.allow_btn.setToolTip("Allow this window for this session")
         self.allow_btn.setVisible(False)
         self.allow_btn.clicked.connect(self.allow_session_requested.emit)
+        self.lap_btn = QPushButton("+ Check")
+        self.lap_btn.setToolTip("Mark a study checkpoint")
+        self.lap_btn.clicked.connect(self.time_stop_requested.emit)
         self.end_btn = QPushButton("End")
         self.end_btn.clicked.connect(self.stop_requested.emit)
 
@@ -125,7 +109,7 @@ class MiniClockWindow(QWidget):
 
     def _apply_card_style(self, border_color: str) -> None:
         t = self._theme
-        disabled_fg = "rgba(148, 163, 184, 0.65)" if t.is_dark else "rgba(71, 85, 105, 0.65)"
+        disabled_fg = "rgba(148, 163, 184, 0.60)" if t.is_dark else "rgba(71, 85, 105, 0.60)"
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
@@ -141,14 +125,14 @@ class MiniClockWindow(QWidget):
                 background: transparent;
                 border: none;
                 color: {t.text_primary};
-                font-family: 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
             }}
             QPushButton {{
                 background-color: {t.btn_bg};
                 color: {t.text_primary};
                 border: 1px solid {t.btn_border};
                 border-radius: 8px;
-                padding: 3px 9px;
+                padding: 4px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }}
@@ -172,7 +156,7 @@ class MiniClockWindow(QWidget):
         )
         self.time_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 26px; font-weight: 700; color: {t.text_primary};"
+            f"font-size: 25px; font-weight: 700; color: {t.text_primary};"
         )
         self.today_pill.setStyleSheet(
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
@@ -231,7 +215,7 @@ class MiniClockWindow(QWidget):
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {color};")
         stops_cnt = len(snap.time_stops)
-        hint_txt = f"{hint} • {stops_cnt}s" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
+        hint_txt = f"{hint} • {stops_cnt}" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
         self.hint_label.setText(hint_txt)
         self.hint_label.setToolTip(snap.ai_status)
         self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {color};")

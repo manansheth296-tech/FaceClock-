@@ -1,4 +1,4 @@
-"""Theme palette definitions and Windows 11 DWM Acrylic helpers for FaceClock Studio."""
+"""Version 3 design system, 5-theme palettes, QSS builder, and Windows 11 Acrylic helpers."""
 
 from __future__ import annotations
 
@@ -44,147 +44,147 @@ THEMES: dict[str, UITheme] = {
     "Midnight Glass": UITheme(
         name="Midnight Glass",
         is_dark=True,
-        win_bg="rgba(11, 15, 23, 240)",
-        bg_grad_0="rgba(12, 16, 26, 224)",
-        bg_grad_1="rgba(18, 24, 38, 214)",
-        bg_grad_2="rgba(10, 14, 22, 232)",
-        rail_bg="rgba(16, 21, 33, 185)",
-        rail_border="rgba(255, 255, 255, 0.08)",
+        win_bg="rgba(9, 13, 22, 245)",
+        bg_grad_0="rgba(10, 14, 24, 232)",
+        bg_grad_1="rgba(16, 22, 36, 224)",
+        bg_grad_2="rgba(8, 12, 20, 240)",
+        rail_bg="rgba(13, 18, 30, 220)",
+        rail_border="rgba(148, 163, 184, 0.12)",
         nav_active_bg="rgba(56, 189, 248, 0.16)",
-        card_top="rgba(28, 36, 52, 172)",
-        card_bot="rgba(18, 24, 36, 184)",
-        card_border="rgba(255, 255, 255, 0.11)",
-        well_bg="rgba(8, 12, 20, 128)",
-        well_border="rgba(255, 255, 255, 0.08)",
-        text_primary="#F1F5F9",
+        card_top="rgba(22, 30, 48, 228)",
+        card_bot="rgba(15, 21, 35, 236)",
+        card_border="rgba(148, 163, 184, 0.16)",
+        well_bg="rgba(10, 15, 27, 205)",
+        well_border="rgba(148, 163, 184, 0.12)",
+        text_primary="#F8FAFC",
         text_secondary="#94A3B8",
-        btn_bg="rgba(255, 255, 255, 0.07)",
-        btn_hover="rgba(255, 255, 255, 0.14)",
-        btn_border="rgba(255, 255, 255, 0.12)",
+        btn_bg="rgba(30, 41, 59, 0.85)",
+        btn_hover="rgba(51, 65, 85, 0.95)",
+        btn_border="rgba(148, 163, 184, 0.22)",
         accent_light="#38BDF8",
         accent_dark="#0284C7",
         accent_hover_light="#7DD3FC",
         accent_hover_dark="#0EA5E9",
-        accent_border="rgba(125, 211, 252, 0.55)",
-        accent_tint_bg="rgba(56, 189, 248, 0.15)",
+        accent_border="rgba(56, 189, 248, 0.48)",
+        accent_tint_bg="rgba(56, 189, 248, 0.16)",
         accent_tint_border="rgba(56, 189, 248, 0.36)",
-        accent_btn_text="#041928",
+        accent_btn_text="#FFFFFF",
     ),
     "Aurora Forest": UITheme(
         name="Aurora Forest",
         is_dark=True,
-        win_bg="rgba(10, 20, 18, 240)",
-        bg_grad_0="rgba(10, 22, 19, 226)",
-        bg_grad_1="rgba(16, 33, 29, 214)",
-        bg_grad_2="rgba(9, 18, 16, 232)",
-        rail_bg="rgba(12, 26, 22, 188)",
-        rail_border="rgba(167, 243, 208, 0.10)",
-        nav_active_bg="rgba(52, 211, 153, 0.16)",
-        card_top="rgba(22, 42, 37, 174)",
-        card_bot="rgba(13, 26, 23, 186)",
-        card_border="rgba(167, 243, 208, 0.14)",
-        well_bg="rgba(7, 16, 14, 130)",
-        well_border="rgba(167, 243, 208, 0.10)",
+        win_bg="rgba(7, 17, 15, 245)",
+        bg_grad_0="rgba(8, 20, 17, 232)",
+        bg_grad_1="rgba(13, 30, 25, 224)",
+        bg_grad_2="rgba(6, 15, 13, 240)",
+        rail_bg="rgba(10, 24, 20, 220)",
+        rail_border="rgba(52, 211, 153, 0.14)",
+        nav_active_bg="rgba(16, 185, 129, 0.18)",
+        card_top="rgba(16, 36, 30, 228)",
+        card_bot="rgba(11, 25, 21, 236)",
+        card_border="rgba(52, 211, 153, 0.18)",
+        well_bg="rgba(7, 17, 14, 205)",
+        well_border="rgba(52, 211, 153, 0.12)",
         text_primary="#ECFDF5",
-        text_secondary="#86B6A7",
-        btn_bg="rgba(167, 243, 208, 0.08)",
-        btn_hover="rgba(167, 243, 208, 0.16)",
-        btn_border="rgba(167, 243, 208, 0.16)",
+        text_secondary="#86EFAC",
+        btn_bg="rgba(20, 48, 40, 0.85)",
+        btn_hover="rgba(27, 67, 55, 0.95)",
+        btn_border="rgba(52, 211, 153, 0.24)",
         accent_light="#34D399",
         accent_dark="#059669",
         accent_hover_light="#6EE7B7",
         accent_hover_dark="#10B981",
-        accent_border="rgba(110, 231, 183, 0.55)",
-        accent_tint_bg="rgba(52, 211, 153, 0.15)",
+        accent_border="rgba(52, 211, 153, 0.50)",
+        accent_tint_bg="rgba(16, 185, 129, 0.18)",
         accent_tint_border="rgba(52, 211, 153, 0.36)",
-        accent_btn_text="#032217",
+        accent_btn_text="#FFFFFF",
     ),
     "Warm Espresso": UITheme(
         name="Warm Espresso",
         is_dark=True,
-        win_bg="rgba(22, 17, 15, 240)",
-        bg_grad_0="rgba(24, 18, 15, 226)",
-        bg_grad_1="rgba(34, 26, 21, 214)",
-        bg_grad_2="rgba(19, 14, 12, 232)",
-        rail_bg="rgba(28, 21, 18, 188)",
-        rail_border="rgba(253, 230, 138, 0.10)",
+        win_bg="rgba(20, 15, 12, 245)",
+        bg_grad_0="rgba(24, 18, 14, 232)",
+        bg_grad_1="rgba(34, 25, 20, 224)",
+        bg_grad_2="rgba(18, 13, 10, 240)",
+        rail_bg="rgba(28, 21, 17, 220)",
+        rail_border="rgba(251, 191, 36, 0.14)",
         nav_active_bg="rgba(245, 158, 11, 0.18)",
-        card_top="rgba(46, 35, 28, 174)",
-        card_bot="rgba(28, 21, 17, 186)",
-        card_border="rgba(253, 230, 138, 0.14)",
-        well_bg="rgba(16, 11, 9, 132)",
-        well_border="rgba(253, 230, 138, 0.10)",
+        card_top="rgba(40, 30, 24, 228)",
+        card_bot="rgba(28, 21, 17, 236)",
+        card_border="rgba(251, 191, 36, 0.18)",
+        well_bg="rgba(20, 14, 11, 205)",
+        well_border="rgba(251, 191, 36, 0.12)",
         text_primary="#FEF3C7",
-        text_secondary="#C2A88B",
-        btn_bg="rgba(253, 230, 138, 0.08)",
-        btn_hover="rgba(253, 230, 138, 0.16)",
-        btn_border="rgba(253, 230, 138, 0.16)",
+        text_secondary="#D6B88D",
+        btn_bg="rgba(56, 42, 33, 0.85)",
+        btn_hover="rgba(76, 57, 45, 0.95)",
+        btn_border="rgba(251, 191, 36, 0.24)",
         accent_light="#FBBF24",
         accent_dark="#D97706",
         accent_hover_light="#FCD34D",
         accent_hover_dark="#F59E0B",
-        accent_border="rgba(252, 211, 77, 0.55)",
-        accent_tint_bg="rgba(245, 158, 11, 0.16)",
+        accent_border="rgba(251, 191, 36, 0.50)",
+        accent_tint_bg="rgba(245, 158, 11, 0.18)",
         accent_tint_border="rgba(251, 191, 36, 0.36)",
-        accent_btn_text="#241403",
+        accent_btn_text="#FFFFFF",
     ),
     "Nordic Frost (Light)": UITheme(
         name="Nordic Frost (Light)",
         is_dark=False,
-        win_bg="rgba(241, 245, 251, 245)",
-        bg_grad_0="rgba(244, 247, 252, 238)",
-        bg_grad_1="rgba(232, 239, 249, 230)",
-        bg_grad_2="rgba(225, 233, 246, 238)",
-        rail_bg="rgba(255, 255, 255, 195)",
-        rail_border="rgba(15, 23, 42, 0.08)",
+        win_bg="rgba(241, 245, 249, 250)",
+        bg_grad_0="rgba(248, 250, 252, 245)",
+        bg_grad_1="rgba(241, 245, 249, 240)",
+        bg_grad_2="rgba(226, 232, 240, 245)",
+        rail_bg="rgba(255, 255, 255, 235)",
+        rail_border="rgba(15, 23, 42, 0.10)",
         nav_active_bg="rgba(37, 99, 235, 0.12)",
-        card_top="rgba(255, 255, 255, 220)",
-        card_bot="rgba(248, 250, 253, 224)",
-        card_border="rgba(15, 23, 42, 0.10)",
-        well_bg="rgba(226, 232, 240, 148)",
+        card_top="rgba(255, 255, 255, 248)",
+        card_bot="rgba(248, 250, 252, 248)",
+        card_border="rgba(15, 23, 42, 0.11)",
+        well_bg="rgba(241, 245, 249, 240)",
         well_border="rgba(15, 23, 42, 0.08)",
         text_primary="#0F172A",
         text_secondary="#475569",
-        btn_bg="rgba(15, 23, 42, 0.05)",
-        btn_hover="rgba(15, 23, 42, 0.10)",
-        btn_border="rgba(15, 23, 42, 0.12)",
+        btn_bg="rgba(241, 245, 249, 0.95)",
+        btn_hover="rgba(226, 232, 240, 0.98)",
+        btn_border="rgba(15, 23, 42, 0.14)",
         accent_light="#2563EB",
         accent_dark="#1D4ED8",
         accent_hover_light="#3B82F6",
         accent_hover_dark="#2563EB",
         accent_border="rgba(37, 99, 235, 0.45)",
-        accent_tint_bg="rgba(37, 99, 235, 0.11)",
-        accent_tint_border="rgba(37, 99, 235, 0.28)",
+        accent_tint_bg="rgba(37, 99, 235, 0.12)",
+        accent_tint_border="rgba(37, 99, 235, 0.30)",
         accent_btn_text="#FFFFFF",
     ),
     "Obsidian Rose": UITheme(
         name="Obsidian Rose",
         is_dark=True,
-        win_bg="rgba(20, 14, 22, 240)",
-        bg_grad_0="rgba(22, 15, 24, 226)",
-        bg_grad_1="rgba(32, 21, 36, 214)",
-        bg_grad_2="rgba(17, 12, 19, 232)",
-        rail_bg="rgba(26, 18, 29, 188)",
-        rail_border="rgba(251, 207, 232, 0.10)",
-        nav_active_bg="rgba(244, 114, 182, 0.16)",
-        card_top="rgba(43, 29, 48, 174)",
-        card_bot="rgba(26, 18, 30, 186)",
-        card_border="rgba(251, 207, 232, 0.14)",
-        well_bg="rgba(14, 9, 16, 132)",
-        well_border="rgba(251, 207, 232, 0.10)",
+        win_bg="rgba(17, 11, 18, 245)",
+        bg_grad_0="rgba(20, 13, 22, 232)",
+        bg_grad_1="rgba(30, 18, 32, 224)",
+        bg_grad_2="rgba(14, 9, 15, 240)",
+        rail_bg="rgba(24, 15, 26, 220)",
+        rail_border="rgba(244, 114, 182, 0.14)",
+        nav_active_bg="rgba(236, 72, 153, 0.18)",
+        card_top="rgba(34, 21, 36, 228)",
+        card_bot="rgba(23, 14, 25, 236)",
+        card_border="rgba(244, 114, 182, 0.18)",
+        well_bg="rgba(17, 10, 18, 205)",
+        well_border="rgba(244, 114, 182, 0.12)",
         text_primary="#FDF2F8",
-        text_secondary="#C4A6B8",
-        btn_bg="rgba(251, 207, 232, 0.08)",
-        btn_hover="rgba(251, 207, 232, 0.16)",
-        btn_border="rgba(251, 207, 232, 0.16)",
+        text_secondary="#F9A8D4",
+        btn_bg="rgba(49, 30, 52, 0.85)",
+        btn_hover="rgba(68, 41, 72, 0.95)",
+        btn_border="rgba(244, 114, 182, 0.24)",
         accent_light="#F472B6",
         accent_dark="#DB2777",
         accent_hover_light="#F9A8D4",
         accent_hover_dark="#EC4899",
-        accent_border="rgba(249, 168, 212, 0.55)",
-        accent_tint_bg="rgba(244, 114, 182, 0.16)",
+        accent_border="rgba(244, 114, 182, 0.50)",
+        accent_tint_bg="rgba(244, 114, 182, 0.18)",
         accent_tint_border="rgba(244, 114, 182, 0.36)",
-        accent_btn_text="#2D071B",
+        accent_btn_text="#FFFFFF",
     ),
 }
 
@@ -209,16 +209,16 @@ def enable_windows_acrylic(hwnd: int, is_dark: bool = True) -> None:
 
 
 def build_studio_qss(theme_name: str) -> str:
-    """Build the FaceClock Studio stylesheet for the given theme."""
+    """Build the FaceClock Version 3 Studio stylesheet for the given theme."""
     t = get_theme(theme_name)
     disabled_fg = "rgba(148, 163, 184, 0.50)" if t.is_dark else "rgba(100, 116, 139, 0.55)"
     disabled_bg = "rgba(255, 255, 255, 0.03)" if t.is_dark else "rgba(15, 23, 42, 0.04)"
     disabled_bd = "rgba(255, 255, 255, 0.06)" if t.is_dark else "rgba(15, 23, 42, 0.08)"
     return f"""
-QMainWindow {{
+QMainWindow, QDialog {{
     background-color: {t.win_bg};
     color: {t.text_primary};
-    font-family: 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
 }}
 QWidget#studioRoot {{
     background: qlineargradient(
@@ -232,28 +232,73 @@ QFrame#navRail {{
     background-color: {t.rail_bg};
     border-right: 1px solid {t.rail_border};
 }}
-QFrame#stageSurface {{
+QFrame#stageSurface, QFrame#sectionCard {{
     background: qlineargradient(
         x1:0, y1:0, x2:0, y2:1,
         stop:0 {t.card_top},
         stop:1 {t.card_bot}
     );
     border: 1px solid {t.card_border};
-    border-radius: 18px;
+    border-radius: 16px;
 }}
 QFrame#glassWell {{
     background-color: {t.well_bg};
-    border: none;
+    border: 1px solid {t.well_border};
     border-radius: 12px;
 }}
-QPushButton#navBtn {{
-    text-align: left;
+QLabel {{
+    color: {t.text_primary};
     background: transparent;
-    color: {t.text_secondary};
+    border: none;
+}}
+QPushButton {{
+    background-color: {t.btn_bg};
+    color: {t.text_primary};
+    border: 1px solid {t.btn_border};
+    border-radius: 10px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton:hover {{
+    background-color: {t.btn_hover};
+    border-color: {t.accent_border};
+}}
+QPushButton:disabled {{
+    color: {disabled_fg};
+    background-color: {disabled_bg};
+    border-color: {disabled_bd};
+}}
+QPushButton#primaryBtn {{
+    background: qlineargradient(
+        x1:0, y1:0, x2:1, y2:0,
+        stop:0 {t.accent_dark},
+        stop:1 {t.accent_light}
+    );
+    color: {t.accent_btn_text};
+    border: none;
+    font-weight: 700;
+}}
+QPushButton#primaryBtn:hover {{
+    background: qlineargradient(
+        x1:0, y1:0, x2:1, y2:0,
+        stop:0 {t.accent_hover_dark},
+        stop:1 {t.accent_hover_light}
+    );
+}}
+QPushButton#primaryBtn:disabled {{
+    color: {disabled_fg};
+    background: {disabled_bg};
+    border: 1px solid {disabled_bd};
+}}
+QPushButton#navBtn {{
+    background: transparent;
     border: 1px solid transparent;
     border-radius: 10px;
     padding: 9px 12px;
-    font-size: 12px;
+    text-align: left;
+    color: {t.text_secondary};
+    font-size: 13px;
     font-weight: 600;
 }}
 QPushButton#navBtn:hover {{
@@ -266,118 +311,98 @@ QPushButton#navBtn[active="true"] {{
     border: 1px solid {t.accent_tint_border};
     font-weight: 700;
 }}
-QLabel {{
+QPushButton#recoveryBtn {{
+    background-color: {t.accent_tint_bg};
+    color: {t.accent_light};
+    border: 1px solid {t.accent_tint_border};
+    border-radius: 9px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QPushButton#recoveryBtn:hover {{
+    background-color: {t.accent_dark};
+    color: {t.accent_btn_text};
+}}
+QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
+    background-color: {t.well_bg};
     color: {t.text_primary};
-    background: transparent;
+    border: 1px solid {t.card_border};
+    border-radius: 9px;
+    padding: 6px 10px;
+    font-size: 12px;
+}}
+QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTextEdit:focus {{
+    border-color: {t.accent_light};
+}}
+QComboBox QAbstractItemView {{
+    background-color: {t.card_bot};
+    color: {t.text_primary};
+    selection-background-color: {t.accent_dark};
+    selection-color: #FFFFFF;
+    border: 1px solid {t.card_border};
 }}
 QCheckBox {{
-    color: {t.text_secondary};
+    color: {t.text_primary};
     font-size: 12px;
     font-weight: 600;
+    spacing: 8px;
     background: transparent;
 }}
 QCheckBox::indicator {{
-    width: 15px;
-    height: 15px;
-    border-radius: 4px;
-    border: 1px solid {t.card_border};
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    border: 1px solid {t.btn_border};
     background-color: {t.well_bg};
 }}
 QCheckBox::indicator:checked {{
     background-color: {t.accent_dark};
-    border-color: {t.accent_border};
-}}
-QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
-    background-color: {t.btn_bg};
-    color: {t.text_primary};
-    border: 1px solid {t.btn_border};
-    border-radius: 10px;
-    padding: 5px 10px;
-    font-size: 12px;
-    font-weight: 600;
-}}
-QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
-    background-color: {t.btn_hover};
-    border-color: {t.accent_tint_border};
-}}
-QComboBox::drop-down {{
-    border: none;
-    width: 18px;
-}}
-QComboBox QAbstractItemView {{
-    background-color: {t.win_bg};
-    color: {t.text_primary};
-    border: 1px solid {t.card_border};
-    selection-background-color: {t.accent_tint_bg};
-    selection-color: {t.text_primary};
-}}
-QPushButton {{
-    background-color: {t.btn_bg};
-    color: {t.text_primary};
-    border: 1px solid {t.btn_border};
-    border-radius: 11px;
-    padding: 8px 14px;
-    font-weight: 600;
-    font-size: 12px;
-}}
-QPushButton:hover {{
-    background-color: {t.btn_hover};
-    border-color: {t.accent_tint_border};
-}}
-QPushButton:disabled {{
-    color: {disabled_fg};
-    background-color: {disabled_bg};
-    border-color: {disabled_bd};
-}}
-QPushButton#primaryBtn {{
-    background-color: {t.accent_dark};
-    color: {t.accent_btn_text};
-    border: 1px solid {t.accent_border};
-    font-weight: 700;
-}}
-QPushButton#primaryBtn:hover {{
-    background-color: {t.accent_hover_dark};
-}}
-QPushButton#primaryBtn:disabled {{
-    background-color: {disabled_bg};
-    color: {disabled_fg};
-    border: 1px solid {disabled_bd};
+    border-color: {t.accent_light};
 }}
 QTabWidget::pane {{
-    background-color: {t.card_top};
-    border: 1px solid {t.card_border};
-    border-radius: 14px;
+    background: transparent;
+    border: none;
 }}
 QTabBar::tab {{
-    background-color: {t.well_bg};
+    background-color: {t.btn_bg};
     color: {t.text_secondary};
     padding: 8px 16px;
-    border-top-left-radius: 9px;
-    border-top-right-radius: 9px;
-    margin-right: 4px;
+    border-radius: 9px;
+    margin-right: 6px;
+    font-size: 12px;
     font-weight: 600;
 }}
 QTabBar::tab:selected {{
-    background-color: {t.accent_tint_bg};
+    background-color: {t.nav_active_bg};
     color: {t.accent_light};
     border: 1px solid {t.accent_tint_border};
 }}
-QSlider::groove:horizontal {{
-    height: 4px;
-    background: {t.well_bg};
-    border-radius: 2px;
+QProgressBar {{
+    background-color: {t.well_bg};
+    border: 1px solid {t.well_border};
+    border-radius: 5px;
+    height: 8px;
 }}
-QSlider::sub-page:horizontal {{
-    background: {t.accent_light};
-    border-radius: 2px;
+QProgressBar::chunk {{
+    background-color: {t.accent_light};
+    border-radius: 4px;
 }}
-QSlider::handle:horizontal {{
-    background: {t.text_primary};
-    border: 2px solid {t.accent_light};
-    width: 12px;
-    height: 12px;
-    margin: -5px 0;
-    border-radius: 7px;
+QListWidget {{
+    background-color: {t.well_bg};
+    border: 1px solid {t.well_border};
+    border-radius: 12px;
+    color: {t.text_primary};
+    outline: none;
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 7px;
+}}
+QScrollBar::handle:vertical {{
+    background: {t.btn_border};
+    border-radius: 3px;
+    min-height: 24px;
 }}
 """
 

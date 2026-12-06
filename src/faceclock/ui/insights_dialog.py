@@ -160,13 +160,15 @@ class InsightsView(QWidget):
 
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
+        freezes = streak // 7
         for title, val in (
             ("Last 7 Days", format_duration(total_week)),
             ("Daily Average", format_duration(avg_day)),
             ("Current Streak", f"{streak} day{'s' if streak != 1 else ''}"),
+            ("Streak Freezes", f"{freezes} earned"),
         ):
             card = QFrame()
-            card.setStyleSheet(f"QFrame {{ background-color: {th.well_bg}; border: none; border-radius: 12px; }}")
+            card.setObjectName("sectionCard")
             c_lay = QVBoxLayout(card)
             c_lay.setContentsMargins(14, 12, 14, 12)
             t = QLabel(title)
@@ -182,7 +184,7 @@ class InsightsView(QWidget):
         lay.addLayout(kpi_row)
 
         chart_card = QFrame()
-        chart_card.setStyleSheet(f"QFrame {{ background-color: {th.well_bg}; border: none; border-radius: 12px; }}")
+        chart_card.setObjectName("sectionCard")
         ch_lay = QVBoxLayout(chart_card)
         ch_lay.setContentsMargins(14, 12, 14, 12)
         ch_hdr = QLabel("Active Study Minutes (Last 7 Days)")

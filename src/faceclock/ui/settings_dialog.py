@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -33,6 +34,7 @@ from faceclock.config import (
     AppConfig,
 )
 from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
+from faceclock.ui.widgets import ToggleSwitch
 
 
 class SettingsView(QWidget):
@@ -59,6 +61,7 @@ class SettingsView(QWidget):
         self._section_headers: list[QLabel] = []
         self._muted_labels: list[QLabel] = []
         self._cards: list[QFrame] = []
+        self._toggles: list[ToggleSwitch] = []
 
         self._text_save_timer = QTimer(self)
         self._text_save_timer.setSingleShot(True)
@@ -97,10 +100,20 @@ class SettingsView(QWidget):
         self._wire_auto_save()
         self._loading = False
 
+    def _make_toggle(self, text: str, checked: bool) -> ToggleSwitch:
+        sw = ToggleSwitch(
+            text,
+            accent_hex=self._theme.accent_light,
+            is_dark=self._theme.is_dark,
+        )
+        sw.setChecked(checked)
+        self._toggles.append(sw)
+        return sw
+
     def _make_group_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         t = self._theme
         card = QFrame()
-        card.setObjectName("glassWell")
+        card.setObjectName("sectionCard")
         self._cards.append(card)
         lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 12, 14, 12)
@@ -194,6 +207,8 @@ class SettingsView(QWidget):
             lbl.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
         for lbl in self._muted_labels:
             lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary}; background: transparent;")
+        for sw in self._toggles:
+            sw.set_theme_colors(t.accent_light, t.is_dark)
         self.calib_label.setStyleSheet(
             f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
             "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
@@ -204,6 +219,7 @@ class SettingsView(QWidget):
         t = self._theme
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         page = QWidget()
@@ -216,6 +232,8 @@ class SettingsView(QWidget):
         cam_card, cam_lay = self._make_group_card("Detection & Camera")
 
         self.mode_combo = QComboBox()
+        self.mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.mode_combo.setMinimumContentsLength(18)
         self.mode_combo.addItem("AI Attention + Presence (MediaPipe + YuNet)", "landmarker")
         self.mode_combo.addItem("Presence Only (YuNet / OpenCV)", "presence_only")
         self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(config.detection_mode)))
@@ -224,6 +242,8 @@ class SettingsView(QWidget):
         calib_row = QHBoxLayout()
         calib_row.setSpacing(8)
         self.calib_label = QLabel("Live Calibration: Start camera to inspect Yaw / Pitch / Eye")
+        self.calib_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.calib_label.setMinimumWidth(120)
         self.calib_label.setStyleSheet(
             f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
             "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
@@ -240,6 +260,8 @@ class SettingsView(QWidget):
         src_lbl = QLabel("Camera Source:")
         src_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.source_mode_combo = QComboBox()
+        self.source_mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.source_mode_combo.setMinimumContentsLength(16)
         self.source_mode_combo.addItem("USB / Built-in Webcam", "usb")
         self.source_mode_combo.addItem("FaceClock Phone Cam (Built-in QR)", "phone_cam")
         self.source_mode_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
@@ -317,20 +339,22 @@ class SettingsView(QWidget):
             backup_index=config.backup_camera_index,
         )
 
-        self.low_power_chk = QCheckBox("Adaptive Low-Power Mode (1 fps when stable, instant wake-up)")
-        self.low_power_chk.setChecked(config.enable_adaptive_low_power)
+        self.low_power_chk = self._make_toggle(
+            "Adaptive Low-Power Mode (1 fps when stable)",
+            config.enable_adaptive_low_power,
+        )
         cam_lay.addWidget(self.low_power_chk)
 
-        self.pose_fallback_chk = QCheckBox(
-            "Pose & Person desk fallback (PoseLandmarker Lite + YOLOv8n when face is down)"
+        self.pose_fallback_chk = self._make_toggle(
+            "Pose & Person desk fallback (when face is down)",
+            config.enable_pose_fallback,
         )
-        self.pose_fallback_chk.setChecked(config.enable_pose_fallback)
         cam_lay.addWidget(self.pose_fallback_chk)
 
-        self.dual_cam_chk = QCheckBox(
-            "Dual Camera Mode (run 2 cameras side-by-side with OR presence fusion)"
+        self.dual_cam_chk = self._make_toggle(
+            "Dual Camera Mode (2 cameras + OR presence fusion)",
+            config.enable_dual_camera,
         )
-        self.dual_cam_chk.setChecked(config.enable_dual_camera)
         self.dual_cam_chk.toggled.connect(self._sync_dual_cam_visibility)
         cam_lay.addWidget(self.dual_cam_chk)
 
@@ -406,17 +430,23 @@ class SettingsView(QWidget):
         timing_row.addWidget(ret_card)
         timer_lay.addLayout(timing_row)
 
-        self.auto_start_chk = QCheckBox("Hands-free Auto-Start when seated at desk (3s)")
-        self.auto_start_chk.setChecked(config.auto_start_when_seated)
+        self.auto_start_chk = self._make_toggle(
+            "Hands-free Auto-Start when seated at desk (3s)",
+            config.auto_start_when_seated,
+        )
         timer_lay.addWidget(self.auto_start_chk)
 
-        self.phone_chk = QCheckBox("Detect smartphone in hand (YOLOv8n ONNX)")
-        self.phone_chk.setChecked(config.enable_phone_detector)
+        self.phone_chk = self._make_toggle(
+            "Detect smartphone in hand (YOLOv8n ONNX)",
+            config.enable_phone_detector,
+        )
         timer_lay.addWidget(self.phone_chk)
 
         eye_row = QHBoxLayout()
-        self.eye_alarm_chk = QCheckBox("Wake-up sound when eyes stay closed (pitch-scaled)")
-        self.eye_alarm_chk.setChecked(config.enable_eye_wakeup_alarm)
+        self.eye_alarm_chk = self._make_toggle(
+            "Wake-up sound when eyes stay closed (pitch-scaled)",
+            config.enable_eye_wakeup_alarm,
+        )
         eye_lbl = QLabel("After:")
         self.eye_alarm_spin = QSpinBox()
         self.eye_alarm_spin.setRange(5, 300)
@@ -460,8 +490,10 @@ class SettingsView(QWidget):
         goals_row.addWidget(pomo_b_card)
         goals_lay.addLayout(goals_row)
 
-        self.pomo_chk = QCheckBox("Enable Pomodoro Work / Break Cycle Alerts")
-        self.pomo_chk.setChecked(config.pomodoro_enabled)
+        self.pomo_chk = self._make_toggle(
+            "Enable Pomodoro Work / Break Cycle Alerts",
+            config.pomodoro_enabled,
+        )
         goals_lay.addWidget(self.pomo_chk)
         root.addWidget(goals_card)
 
@@ -479,25 +511,23 @@ class SettingsView(QWidget):
         theme_row.addWidget(self.theme_combo, stretch=1)
         priv_lay.addLayout(theme_row)
 
-        self.minimize_mini_chk = QCheckBox("Minimize main window to Mini Clock instead of taskbar")
-        self.minimize_mini_chk.setChecked(config.minimize_to_mini_clock)
+        self.minimize_mini_chk = self._make_toggle(
+            "Minimize main window to Mini Clock instead of taskbar",
+            config.minimize_to_mini_clock,
+        )
         priv_lay.addWidget(self.minimize_mini_chk)
 
         notif_row = QHBoxLayout()
-        self.notify_chk = QCheckBox("Enable desktop notifications")
-        self.notify_chk.setChecked(config.enable_notifications)
-        self.streak_rem_chk = QCheckBox("Daily streak reminder")
-        self.streak_rem_chk.setChecked(config.enable_streak_reminder)
+        self.notify_chk = self._make_toggle("Desktop notifications", config.enable_notifications)
+        self.streak_rem_chk = self._make_toggle("Daily streak reminder", config.enable_streak_reminder)
         notif_row.addWidget(self.notify_chk)
         notif_row.addWidget(self.streak_rem_chk)
         notif_row.addStretch()
         priv_lay.addLayout(notif_row)
 
         snap_row = QHBoxLayout()
-        self.snap_chk = QCheckBox("Study Audit Photos")
-        self.snap_chk.setChecked(config.enable_study_snapshots)
-        self.pause_only_snap_chk = QCheckBox("Pause-only")
-        self.pause_only_snap_chk.setChecked(config.pause_only_snapshots)
+        self.snap_chk = self._make_toggle("Study Audit Photos", config.enable_study_snapshots)
+        self.pause_only_snap_chk = self._make_toggle("Pause-only", config.pause_only_snapshots)
         snap_lbl = QLabel("Every:")
         self.snap_interval_spin = QSpinBox()
         self.snap_interval_spin.setRange(15, 1800)
@@ -743,6 +773,10 @@ class SettingsView(QWidget):
             if devices
             else [(idx, f"{idx}: Camera {idx}") for idx in range(4)]
         )
+        self.sec_camera_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.sec_camera_combo.setMinimumContentsLength(16)
         self.sec_camera_combo.blockSignals(True)
         self.sec_camera_combo.clear()
         for idx, label in items:
@@ -793,6 +827,8 @@ class SettingsView(QWidget):
             (self.camera_combo, primary_index),
             (self.backup_camera_combo, backup_index),
         ):
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(18)
             combo.blockSignals(True)
             combo.clear()
             for idx, label in items:
