@@ -64,3 +64,21 @@ def test_manual_pause_is_not_overridden_by_presence() -> None:
     counters = sm.stop(20.0)
     assert counters.active_study_seconds == 10.0
     assert sm.state == StudyState.IDLE
+
+
+def test_reclaim_pause_seconds_no_double_counting() -> None:
+    sm = StudyStateMachine(away_grace_seconds=5.0, return_confirm_seconds=2.0)
+    sm.start(0.0)
+    sm.tick(10.0, is_studying=True)
+    sm.tick(15.0, is_studying=False)  # starts 5s grace
+    sm.tick(20.0, is_studying=False)  # enters PAUSED_AWAY
+    assert sm.state == StudyState.PAUSED_AWAY
+    sm.tick(30.0, is_studying=False)  # 10s paused away
+    total_before = sm.counters.total_elapsed_seconds
+
+    reclaimed = sm.reclaim_pause_seconds(30.0, 10.0, from_blocked=False)
+    assert reclaimed == 10.0
+    assert sm.state == StudyState.STUDYING
+    assert sm.counters.paused_away_seconds == 0.0
+    assert sm.counters.active_study_seconds == 30.0
+    assert sm.counters.total_elapsed_seconds == total_before

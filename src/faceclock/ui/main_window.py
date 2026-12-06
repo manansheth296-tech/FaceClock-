@@ -184,6 +184,7 @@ class MainWindow(QMainWindow):
         self.insights_view = InsightsView(self.controller)
         self.settings_view = SettingsView(self.controller.config, embedded=True)
         self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
+        self.settings_view.calibration_requested.connect(self._open_calibration_wizard)
 
         self.stack.addWidget(self.studio_page)
         self.stack.addWidget(self.ambient_view)
@@ -197,6 +198,8 @@ class MainWindow(QMainWindow):
         self.mini_window.pause_resume_requested.connect(self._on_mini_pause_start)
         self.mini_window.stop_requested.connect(self.controller.stop_and_save)
         self.mini_window.time_stop_requested.connect(self.controller.record_time_stop)
+        self.mini_window.add_time_back_requested.connect(self.controller.add_time_back)
+        self.mini_window.allow_session_requested.connect(self.controller.allow_for_this_session)
 
         self.controller.snapshot_changed.connect(self._on_snapshot)
         self.controller.preview_frame_ready.connect(self._on_preview_frame)
@@ -416,10 +419,10 @@ class MainWindow(QMainWindow):
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
-        self.lap_btn = QPushButton("+ Time Stop")
+        self.lap_btn = QPushButton("+ Checkpoint")
         self.lap_btn.setMinimumHeight(40)
         self.lap_btn.setEnabled(False)
-        self.lap_btn.setToolTip("Mark a Time Stop checkpoint")
+        self.lap_btn.setToolTip("Mark a study checkpoint")
         self.lap_btn.clicked.connect(lambda: self.controller.record_time_stop())
 
         self.stop_btn = QPushButton("Stop && Save")
@@ -432,6 +435,24 @@ class MainWindow(QMainWindow):
         act_row.addWidget(self.lap_btn, stretch=1)
         act_row.addWidget(self.stop_btn, stretch=1)
         hero_lay.addLayout(act_row)
+
+        recovery_row = QHBoxLayout()
+        recovery_row.setSpacing(8)
+        self.add_back_btn = QPushButton("Add Time Back")
+        self.add_back_btn.setMinimumHeight(30)
+        self.add_back_btn.setVisible(False)
+        self.add_back_btn.setToolTip("Recover the last false pause into active study time")
+        self.add_back_btn.clicked.connect(lambda: self.controller.add_time_back())
+
+        self.allow_session_btn = QPushButton("Allow for this session")
+        self.allow_session_btn.setMinimumHeight(30)
+        self.allow_session_btn.setVisible(False)
+        self.allow_session_btn.setToolTip("Allow the blocked window title for the rest of this session")
+        self.allow_session_btn.clicked.connect(lambda: self.controller.allow_for_this_session())
+        recovery_row.addWidget(self.add_back_btn)
+        recovery_row.addWidget(self.allow_session_btn)
+        recovery_row.addStretch()
+        hero_lay.addLayout(recovery_row)
 
         left_col.addWidget(hero_card)
 
@@ -762,14 +783,19 @@ class MainWindow(QMainWindow):
         self.manual_val_label.setText(format_duration(snap.manual_seconds))
         self.ai_label.setText(snap.ai_status)
 
+        cam_prefix = (
+            "Camera on · "
+            if (snap.state != StudyState.IDLE or self.controller.config.auto_start_when_seated)
+            else ""
+        )
         if self.controller.config.enable_study_snapshots:
             if self.controller.config.pause_only_snapshots:
-                self.priv_note_lbl.setText("Pause-only audit photos • Zero cloud")
+                self.priv_note_lbl.setText(f"{cam_prefix}Pause-only audit · Processed locally · Zero cloud")
             else:
                 interval_s = int(self.controller.config.snapshot_interval_seconds)
-                self.priv_note_lbl.setText(f"Local audit snapshots every {interval_s}s • Zero cloud")
+                self.priv_note_lbl.setText(f"{cam_prefix}Local audit ({interval_s}s) · Zero cloud")
         else:
-            self.priv_note_lbl.setText("No frames saved to disk • Zero cloud")
+            self.priv_note_lbl.setText(f"{cam_prefix}Processed locally · Zero cloud")
 
         if snap.daily_goal_seconds > 0:
             pct = min(100, int((snap.today_total_seconds / snap.daily_goal_seconds) * 100))
@@ -815,6 +841,8 @@ class MainWindow(QMainWindow):
         self.lap_btn.setEnabled(not is_idle)
         self.pause_btn.setEnabled(not is_idle)
         self.pause_btn.setText("Resume" if snap.state == StudyState.PAUSED_MANUAL else "Pause")
+        self.add_back_btn.setVisible(snap.can_add_time_back)
+        self.allow_session_btn.setVisible(snap.can_allow_session)
 
         if snap.time_stops:
             recent = snap.time_stops[-3:]
@@ -822,13 +850,35 @@ class MainWindow(QMainWindow):
                 f"{s.label} {format_duration(s.elapsed_seconds)} (+{format_duration(s.split_seconds)})"
                 for s in recent
             )
-            self.stops_label.setText(f"Stops ({len(snap.time_stops)}):  {summary}")
+            self.stops_label.setText(f"Checkpoints ({len(snap.time_stops)}):  {summary}")
             self.stops_label.setVisible(True)
         else:
             self.stops_label.setVisible(False)
 
         self._on_ollama_status(snap.ollama_status)
         self.mini_window.update_snapshot(snap)
+
+    def _open_calibration_wizard(self) -> None:
+        from faceclock.ui.calibration_dialog import CalibrationDialog, apply_calibration_to_config
+
+        dlg = CalibrationDialog(self.controller.config, self)
+        self.controller.calibration_updated.connect(dlg.on_live_telemetry)
+
+        def _on_applied(max_yaw: float, min_pitch: float, min_ear: float) -> None:
+            new_cfg = apply_calibration_to_config(
+                self.controller.config, max_yaw, min_pitch, min_ear
+            )
+            self.controller.apply_config(new_cfg)
+            self.settings_view.set_config(new_cfg)
+
+        dlg.calibration_applied.connect(_on_applied)
+        try:
+            dlg.exec()
+        finally:
+            try:
+                self.controller.calibration_updated.disconnect(dlg.on_live_telemetry)
+            except RuntimeError:
+                pass
 
     def _on_ollama_status(self, status: str) -> None:
         if status.startswith("Connected"):

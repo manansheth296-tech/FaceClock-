@@ -272,7 +272,7 @@ def test_schema_version_meta_and_v1_upgrade(tmp_path: Path) -> None:
 
     upgraded = SessionDatabase(v1_path)
     try:
-        assert upgraded.get_schema_version() == 2
+        assert upgraded.get_schema_version() == SessionDatabase.CURRENT_SCHEMA_VERSION
         tables = {
             r[0]
             for r in upgraded._conn.execute(
@@ -284,6 +284,13 @@ def test_schema_version_meta_and_v1_upgrade(tmp_path: Path) -> None:
             r["name"] for r in upgraded._conn.execute("PRAGMA table_info(sessions)").fetchall()
         }
         assert "subject" in cols
+        upgraded.log_pause_event(datetime(2026, 12, 6, 15, 0), "Looking away", yaw=40.0)
+        assert upgraded.mark_latest_pause_corrected(12.5) is True
+        row = upgraded._conn.execute(
+            "SELECT corrected, recovered_seconds FROM pause_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        assert int(row["corrected"]) == 1
+        assert abs(float(row["recovered_seconds"]) - 12.5) < 0.01
     finally:
         upgraded.close()
 
@@ -340,3 +347,19 @@ def test_benchmark_harness_evaluates_sequence() -> None:
         assert res.avg_inference_ms >= 0.0
     finally:
         detector.close()
+
+
+def test_calibration_thresholds_computation() -> None:
+    from faceclock.config import AppConfig
+    from faceclock.ui.calibration_dialog import compute_calibrated_thresholds
+
+    cfg = AppConfig()
+    max_yaw, min_pitch, min_ear = compute_calibrated_thresholds(
+        main_samples=[(2.0, -3.0, 0.25)],
+        monitor2_samples=[(38.0, -4.0, 0.24)],
+        notebook_samples=[(4.0, -32.0, 0.15)],
+        base_config=cfg,
+    )
+    assert max_yaw == 48.0
+    assert min_pitch == -40.0
+    assert abs(min_ear - 0.108) < 0.002

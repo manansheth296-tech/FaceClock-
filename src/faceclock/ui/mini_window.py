@@ -31,6 +31,8 @@ class MiniClockWindow(QWidget):
     pause_resume_requested = Signal()
     stop_requested = Signal()
     time_stop_requested = Signal()
+    add_time_back_requested = Signal()
+    allow_session_requested = Signal()
 
     def __init__(self, always_on_top: bool = True, theme_name: str = "Midnight Glass") -> None:
         super().__init__()
@@ -98,13 +100,23 @@ class MiniClockWindow(QWidget):
         self.pause_btn = QPushButton("Start")
         self.pause_btn.setObjectName("miniPrimaryBtn")
         self.pause_btn.clicked.connect(self.pause_resume_requested.emit)
-        self.lap_btn = QPushButton("+ Stop")
-        self.lap_btn.setToolTip("Mark a Time Stop checkpoint")
+        self.lap_btn = QPushButton("+ Check")
+        self.lap_btn.setToolTip("Mark a study checkpoint")
         self.lap_btn.clicked.connect(self.time_stop_requested.emit)
+        self.add_back_btn = QPushButton("+Time")
+        self.add_back_btn.setToolTip("Add false-pause time back")
+        self.add_back_btn.setVisible(False)
+        self.add_back_btn.clicked.connect(self.add_time_back_requested.emit)
+        self.allow_btn = QPushButton("Allow")
+        self.allow_btn.setToolTip("Allow this window for this session")
+        self.allow_btn.setVisible(False)
+        self.allow_btn.clicked.connect(self.allow_session_requested.emit)
         self.end_btn = QPushButton("End")
         self.end_btn.clicked.connect(self.stop_requested.emit)
 
         bot_row.addWidget(self.pause_btn, stretch=1)
+        bot_row.addWidget(self.add_back_btn)
+        bot_row.addWidget(self.allow_btn)
         bot_row.addWidget(self.lap_btn)
         bot_row.addWidget(self.end_btn)
         layout.addLayout(bot_row)
@@ -227,6 +239,8 @@ class MiniClockWindow(QWidget):
         is_idle = snap.state == StudyState.IDLE
         self.end_btn.setEnabled(not is_idle)
         self.lap_btn.setEnabled(not is_idle)
+        self.add_back_btn.setVisible(snap.can_add_time_back)
+        self.allow_btn.setVisible(snap.can_allow_session)
         if is_idle:
             self.pause_btn.setText("Start")
         elif snap.state == StudyState.PAUSED_MANUAL:

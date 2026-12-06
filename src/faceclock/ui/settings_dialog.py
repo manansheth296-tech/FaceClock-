@@ -1,10 +1,10 @@
-"""Preferences view & standalone dialog for FaceClock Studio."""
+"""Grouped, auto-saving Preferences view & standalone dialog for FaceClock Studio."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
@@ -36,15 +36,25 @@ from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
 
 
 class SettingsView(QWidget):
-    """Embeddable Preferences workspace (AI, Camera, Goals, Theme, Blocking)."""
+    """Embeddable grouped Preferences workspace with auto-save on change."""
 
     config_saved = Signal(object)
+    calibration_requested = Signal()
 
     def __init__(self, config: AppConfig, embedded: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._base_config = config
         self._theme = get_theme(config.theme)
         self._embedded = embedded
+        self._loading = True
+        self._section_headers: list[QLabel] = []
+        self._muted_labels: list[QLabel] = []
+        self._cards: list[QFrame] = []
+
+        self._text_save_timer = QTimer(self)
+        self._text_save_timer.setSingleShot(True)
+        self._text_save_timer.setInterval(450)
+        self._text_save_timer.timeout.connect(self._emit_save)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -57,14 +67,17 @@ class SettingsView(QWidget):
         )
         hdr.addWidget(self.title_lbl)
         hdr.addStretch()
+
+        self.auto_saved_lbl = QLabel("Auto-saves on change")
+        self.auto_saved_lbl.setStyleSheet(
+            f"font-size: 11px; font-weight: 600; color: {self._theme.text_secondary};"
+        )
+        hdr.addWidget(self.auto_saved_lbl)
+
         if embedded:
             self.reset_btn = QPushButton("Reset Defaults")
             self.reset_btn.clicked.connect(self._reset_defaults)
-            self.save_btn = QPushButton("Save Preferences")
-            self.save_btn.setObjectName("primaryBtn")
-            self.save_btn.clicked.connect(self._emit_save)
             hdr.addWidget(self.reset_btn)
-            hdr.addWidget(self.save_btn)
         outer.addLayout(hdr)
 
         self.tabs = QTabWidget()
@@ -72,35 +85,107 @@ class SettingsView(QWidget):
         self.tabs.addTab(self._build_blocking_tab(config), "Blocking && Profiles")
         outer.addWidget(self.tabs, stretch=1)
 
+        self._wire_auto_save()
+        self._loading = False
+
+    def _make_group_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+        t = self._theme
+        card = QFrame()
+        card.setObjectName("glassWell")
+        self._cards.append(card)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+        hdr = QLabel(title)
+        hdr.setStyleSheet(
+            f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;"
+        )
+        self._section_headers.append(hdr)
+        lay.addWidget(hdr)
+        return card, lay
+
     def _emit_save(self) -> None:
+        if self._loading:
+            return
         cfg = self.build_config()
         self._base_config = cfg
+        self.auto_saved_lbl.setText("Saved")
         self.config_saved.emit(cfg)
 
+    def _schedule_text_save(self) -> None:
+        if not self._loading:
+            self.auto_saved_lbl.setText("Saving...")
+            self._text_save_timer.start()
+
+    def _wire_auto_save(self) -> None:
+        for combo in (
+            self.mode_combo,
+            self.camera_combo,
+            self.backup_camera_combo,
+            self.theme_combo,
+            self.profile_combo,
+        ):
+            combo.currentIndexChanged.connect(self._emit_save)
+
+        for chk in (
+            self.low_power_chk,
+            self.auto_start_chk,
+            self.phone_chk,
+            self.eye_alarm_chk,
+            self.pomo_chk,
+            self.snap_chk,
+            self.pause_only_snap_chk,
+            self.minimize_mini_chk,
+            self.notify_chk,
+            self.streak_rem_chk,
+            self.vlm_chk,
+            self.all_windows_chk,
+        ):
+            chk.toggled.connect(self._emit_save)
+
+        for spin in (
+            self.away_spin,
+            self.return_spin,
+            self.eye_alarm_spin,
+            self.goal_spin,
+            self.streak_min_spin,
+            self.pomo_work_spin,
+            self.pomo_break_spin,
+            self.snap_interval_spin,
+            self.retention_spin,
+            self.preview_fps_spin,
+        ):
+            spin.valueChanged.connect(self._emit_save)
+
+        self.vlm_model_edit.textChanged.connect(self._schedule_text_save)
+        self.proc_edit.textChanged.connect(self._schedule_text_save)
+        self.kw_edit.textChanged.connect(self._schedule_text_save)
+        self.allow_edit.textChanged.connect(self._schedule_text_save)
+
     def set_config(self, config: AppConfig) -> None:
+        self._loading = True
         self._base_config = config
         self.theme_combo.setCurrentText(config.theme)
         self.apply_theme(config.theme)
+        self._loading = False
 
     def apply_theme(self, theme_name: str) -> None:
         self._theme = get_theme(theme_name)
         t = self._theme
         self.title_lbl.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {t.text_primary};")
+        self.auto_saved_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
         for lbl in self._section_headers:
             lbl.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
         for lbl in self._muted_labels:
             lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary}; background: transparent;")
         self.calib_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: none; border-radius: 10px;"
+            f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
             "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
         )
 
     def _build_ai_goals_tab(self, config: AppConfig) -> QWidget:
         t = self._theme
-        self._section_headers: list[QLabel] = []
-        self._muted_labels: list[QLabel] = []
-
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
@@ -109,26 +194,30 @@ class SettingsView(QWidget):
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(9)
+        root.setSpacing(10)
 
-        sec1 = QLabel("AI Vision & Camera")
-        sec1.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
-        self._section_headers.append(sec1)
-        root.addWidget(sec1)
+        # Group 1: Detection & Camera
+        cam_card, cam_lay = self._make_group_card("Detection & Camera")
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("AI Attention + Presence (MediaPipe + YuNet)", "landmarker")
         self.mode_combo.addItem("Presence Only (YuNet / OpenCV)", "presence_only")
         self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(config.detection_mode)))
-        root.addWidget(self.mode_combo)
+        cam_lay.addWidget(self.mode_combo)
 
+        calib_row = QHBoxLayout()
+        calib_row.setSpacing(8)
         self.calib_label = QLabel("Live Calibration: Start camera to inspect Yaw / Pitch / Eye")
         self.calib_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: none; border-radius: 10px;"
+            f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
             "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
         )
-        root.addWidget(self.calib_label)
+        self.calibrate_btn = QPushButton("Guided Calibration...")
+        self.calibrate_btn.clicked.connect(self.calibration_requested.emit)
+        calib_row.addWidget(self.calib_label, stretch=1)
+        calib_row.addWidget(self.calibrate_btn)
+        cam_lay.addLayout(calib_row)
 
         cam_row = QHBoxLayout()
         cam_row.setSpacing(8)
@@ -141,7 +230,7 @@ class SettingsView(QWidget):
         cam_row.addWidget(cam_lbl)
         cam_row.addWidget(self.camera_combo, stretch=1)
         cam_row.addWidget(refresh_cam_btn)
-        root.addLayout(cam_row)
+        cam_lay.addLayout(cam_row)
 
         backup_row = QHBoxLayout()
         backup_row.setSpacing(8)
@@ -150,12 +239,20 @@ class SettingsView(QWidget):
         self.backup_camera_combo = QComboBox()
         backup_row.addWidget(backup_lbl)
         backup_row.addWidget(self.backup_camera_combo, stretch=1)
-        root.addLayout(backup_row)
+        cam_lay.addLayout(backup_row)
 
         self._populate_cameras(
             primary_index=config.camera_index,
             backup_index=config.backup_camera_index,
         )
+
+        self.low_power_chk = QCheckBox("Adaptive Low-Power Mode (1 fps when stable, instant wake-up)")
+        self.low_power_chk.setChecked(config.enable_adaptive_low_power)
+        cam_lay.addWidget(self.low_power_chk)
+        root.addWidget(cam_card)
+
+        # Group 2: Timers & Alarms
+        timer_card, timer_lay = self._make_group_card("Timers & Attention Alarms")
 
         timing_row = QHBoxLayout()
         timing_row.setSpacing(10)
@@ -171,18 +268,18 @@ class SettingsView(QWidget):
 
         timing_row.addWidget(away_card)
         timing_row.addWidget(ret_card)
-        root.addLayout(timing_row)
+        timer_lay.addLayout(timing_row)
 
         self.auto_start_chk = QCheckBox("Hands-free Auto-Start when seated at desk (3s)")
         self.auto_start_chk.setChecked(config.auto_start_when_seated)
-        root.addWidget(self.auto_start_chk)
+        timer_lay.addWidget(self.auto_start_chk)
 
         self.phone_chk = QCheckBox("Detect smartphone in hand (YOLOv8n ONNX)")
         self.phone_chk.setChecked(config.enable_phone_detector)
-        root.addWidget(self.phone_chk)
+        timer_lay.addWidget(self.phone_chk)
 
         eye_row = QHBoxLayout()
-        self.eye_alarm_chk = QCheckBox("Wake-up sound when eyes stay closed (no pause)")
+        self.eye_alarm_chk = QCheckBox("Wake-up sound when eyes stay closed (pitch-scaled)")
         self.eye_alarm_chk.setChecked(config.enable_eye_wakeup_alarm)
         eye_lbl = QLabel("After:")
         self.eye_alarm_spin = QSpinBox()
@@ -193,24 +290,11 @@ class SettingsView(QWidget):
         eye_row.addStretch()
         eye_row.addWidget(eye_lbl)
         eye_row.addWidget(self.eye_alarm_spin)
-        root.addLayout(eye_row)
+        timer_lay.addLayout(eye_row)
+        root.addWidget(timer_card)
 
-        vlm_row = QHBoxLayout()
-        self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
-        self.vlm_chk.setChecked(config.enable_vlm_check)
-        model_lbl = QLabel("Model:")
-        self.vlm_model_edit = QLineEdit(config.vlm_model)
-        self.vlm_model_edit.setFixedWidth(130)
-        vlm_row.addWidget(self.vlm_chk)
-        vlm_row.addStretch()
-        vlm_row.addWidget(model_lbl)
-        vlm_row.addWidget(self.vlm_model_edit)
-        root.addLayout(vlm_row)
-
-        sec_focus = QLabel("Goals, Pomodoro & Appearance")
-        sec_focus.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
-        self._section_headers.append(sec_focus)
-        root.addWidget(sec_focus)
+        # Group 3: Goals, Streak & Pomodoro
+        goals_card, goals_lay = self._make_group_card("Goals, Streak & Pomodoro")
 
         goals_row = QHBoxLayout()
         goals_row.setSpacing(10)
@@ -238,11 +322,40 @@ class SettingsView(QWidget):
         goals_row.addWidget(streak_card)
         goals_row.addWidget(pomo_w_card)
         goals_row.addWidget(pomo_b_card)
-        root.addLayout(goals_row)
+        goals_lay.addLayout(goals_row)
 
         self.pomo_chk = QCheckBox("Enable Pomodoro Work / Break Cycle Alerts")
         self.pomo_chk.setChecked(config.pomodoro_enabled)
-        root.addWidget(self.pomo_chk)
+        goals_lay.addWidget(self.pomo_chk)
+        root.addWidget(goals_card)
+
+        # Group 4: Appearance & Privacy
+        priv_card, priv_lay = self._make_group_card("Appearance & Privacy")
+
+        theme_row = QHBoxLayout()
+        theme_lbl = QLabel("Theme:")
+        theme_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        self.theme_combo = QComboBox()
+        for name in THEMES.keys():
+            self.theme_combo.addItem(name)
+        self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Midnight Glass")
+        theme_row.addWidget(theme_lbl)
+        theme_row.addWidget(self.theme_combo, stretch=1)
+        priv_lay.addLayout(theme_row)
+
+        self.minimize_mini_chk = QCheckBox("Minimize main window to Mini Clock instead of taskbar")
+        self.minimize_mini_chk.setChecked(config.minimize_to_mini_clock)
+        priv_lay.addWidget(self.minimize_mini_chk)
+
+        notif_row = QHBoxLayout()
+        self.notify_chk = QCheckBox("Enable desktop notifications")
+        self.notify_chk.setChecked(config.enable_notifications)
+        self.streak_rem_chk = QCheckBox("Daily streak reminder")
+        self.streak_rem_chk.setChecked(config.enable_streak_reminder)
+        notif_row.addWidget(self.notify_chk)
+        notif_row.addWidget(self.streak_rem_chk)
+        notif_row.addStretch()
+        priv_lay.addLayout(notif_row)
 
         snap_row = QHBoxLayout()
         self.snap_chk = QCheckBox("Study Audit Photos")
@@ -266,36 +379,54 @@ class SettingsView(QWidget):
         snap_row.addWidget(self.snap_interval_spin)
         snap_row.addWidget(keep_lbl)
         snap_row.addWidget(self.retention_spin)
-        root.addLayout(snap_row)
+        priv_lay.addLayout(snap_row)
+        root.addWidget(priv_card)
 
-        theme_row = QHBoxLayout()
-        theme_lbl = QLabel("Theme:")
-        theme_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.theme_combo = QComboBox()
-        for name in THEMES.keys():
-            self.theme_combo.addItem(name)
-        self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Midnight Glass")
-        theme_row.addWidget(theme_lbl)
-        theme_row.addWidget(self.theme_combo, stretch=1)
-        root.addLayout(theme_row)
+        # Group 5: Collapsible Advanced section
+        self.adv_toggle_btn = QPushButton("▸ Advanced (Preview FPS & Optional Local VLM)")
+        self.adv_toggle_btn.setCheckable(True)
+        self.adv_toggle_btn.setChecked(False)
+        self.adv_toggle_btn.clicked.connect(self._toggle_advanced)
+        root.addWidget(self.adv_toggle_btn)
 
-        self.minimize_mini_chk = QCheckBox("Minimize main window to Mini Clock instead of taskbar")
-        self.minimize_mini_chk.setChecked(config.minimize_to_mini_clock)
-        root.addWidget(self.minimize_mini_chk)
+        self.adv_card, adv_lay = self._make_group_card("Advanced")
+        self.adv_card.setVisible(False)
 
-        notif_row = QHBoxLayout()
-        self.notify_chk = QCheckBox("Enable desktop notifications")
-        self.notify_chk.setChecked(config.enable_notifications)
-        self.streak_rem_chk = QCheckBox("Daily streak reminder")
-        self.streak_rem_chk.setChecked(config.enable_streak_reminder)
-        notif_row.addWidget(self.notify_chk)
-        notif_row.addWidget(self.streak_rem_chk)
-        notif_row.addStretch()
-        root.addLayout(notif_row)
+        fps_row = QHBoxLayout()
+        fps_lbl = QLabel("Preview Target FPS:")
+        self.preview_fps_spin = QSpinBox()
+        self.preview_fps_spin.setRange(10, 30)
+        self.preview_fps_spin.setSuffix(" fps")
+        self.preview_fps_spin.setValue(config.preview_fps)
+        fps_row.addWidget(fps_lbl)
+        fps_row.addStretch()
+        fps_row.addWidget(self.preview_fps_spin)
+        adv_lay.addLayout(fps_row)
+
+        vlm_row = QHBoxLayout()
+        self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
+        self.vlm_chk.setChecked(config.enable_vlm_check)
+        model_lbl = QLabel("Model:")
+        self.vlm_model_edit = QLineEdit(config.vlm_model)
+        self.vlm_model_edit.setFixedWidth(130)
+        vlm_row.addWidget(self.vlm_chk)
+        vlm_row.addStretch()
+        vlm_row.addWidget(model_lbl)
+        vlm_row.addWidget(self.vlm_model_edit)
+        adv_lay.addLayout(vlm_row)
+        root.addWidget(self.adv_card)
+
         root.addStretch()
-
         scroll.setWidget(page)
         return scroll
+
+    def _toggle_advanced(self, checked: bool) -> None:
+        self.adv_card.setVisible(checked)
+        self.adv_toggle_btn.setText(
+            "▾ Advanced (Preview FPS & Optional Local VLM)"
+            if checked
+            else "▸ Advanced (Preview FPS & Optional Local VLM)"
+        )
 
     def _build_blocking_tab(self, config: AppConfig) -> QWidget:
         t = self._theme
@@ -305,10 +436,7 @@ class SettingsView(QWidget):
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(9)
 
-        sec2 = QLabel("Focus Profiles & Distraction Blocking")
-        sec2.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.accent_light}; background: transparent;")
-        self._section_headers.append(sec2)
-        root.addWidget(sec2)
+        card, card_lay = self._make_group_card("Focus Profiles & Distraction Blocking")
 
         prof_row = QHBoxLayout()
         prof_lbl = QLabel("Focus Profile:")
@@ -319,11 +447,12 @@ class SettingsView(QWidget):
         self.profile_combo.currentTextChanged.connect(self._on_profile_selected)
         prof_row.addWidget(prof_lbl)
         prof_row.addWidget(self.profile_combo, stretch=1)
-        root.addLayout(prof_row)
+        card_lay.addLayout(prof_row)
 
         self.all_windows_chk = QCheckBox("Pause even if blocked site/app is in a background window")
         self.all_windows_chk.setChecked(config.check_all_visible_windows)
-        root.addWidget(self.all_windows_chk)
+        card_lay.addWidget(self.all_windows_chk)
+        root.addWidget(card)
 
         lists_row = QHBoxLayout()
         lists_row.setSpacing(12)
@@ -385,17 +514,22 @@ class SettingsView(QWidget):
             (self.camera_combo, primary_index),
             (self.backup_camera_combo, backup_index),
         ):
+            combo.blockSignals(True)
             combo.clear()
             for idx, label in items:
                 combo.addItem(label, idx)
             pos = combo.findData(target_idx)
             combo.setCurrentIndex(pos if pos >= 0 else 0)
+            combo.blockSignals(False)
 
     def _on_profile_selected(self, name: str) -> None:
         profile = FOCUS_PROFILES.get(name)
         if profile:
+            self._loading = True
             self.proc_edit.setPlainText("\n".join(profile["blocked_processes"]))
             self.kw_edit.setPlainText("\n".join(profile["blocked_window_keywords"]))
+            self._loading = False
+            self._emit_save()
 
     def _make_spin_card(self, title: str, is_float: bool) -> tuple[QFrame, QSpinBox | QDoubleSpinBox]:
         card = QFrame()
@@ -414,8 +548,10 @@ class SettingsView(QWidget):
         return card, spin
 
     def _reset_defaults(self) -> None:
+        self._loading = True
         self.mode_combo.setCurrentIndex(0)
         self._populate_cameras(primary_index=1, backup_index=0)
+        self.low_power_chk.setChecked(True)
         self.away_spin.setValue(8.0)
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
@@ -425,6 +561,7 @@ class SettingsView(QWidget):
         self.all_windows_chk.setChecked(False)
         self.vlm_chk.setChecked(False)
         self.vlm_model_edit.setText("moondream")
+        self.preview_fps_spin.setValue(28)
         self.goal_spin.setValue(120)
         self.streak_min_spin.setValue(20)
         self.pomo_chk.setChecked(False)
@@ -442,6 +579,8 @@ class SettingsView(QWidget):
         self.proc_edit.setPlainText("\n".join(DEFAULT_BLOCKED_PROCESSES))
         self.kw_edit.setPlainText("\n".join(DEFAULT_BLOCKED_WINDOW_KEYWORDS))
         self.allow_edit.setPlainText("\n".join(DEFAULT_ALLOWED_WINDOW_KEYWORDS))
+        self._loading = False
+        self._emit_save()
 
     def build_config(self) -> AppConfig:
         """Return an updated AppConfig from the view fields."""
@@ -465,6 +604,8 @@ class SettingsView(QWidget):
             detection_mode=str(self.mode_combo.currentData()),
             camera_index=int(self.camera_combo.currentData() or 0),
             backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
+            enable_adaptive_low_power=self.low_power_chk.isChecked(),
+            preview_fps=self.preview_fps_spin.value(),
             away_grace_seconds=self.away_spin.value(),
             return_confirm_seconds=self.return_spin.value(),
             auto_start_when_seated=self.auto_start_chk.isChecked(),
@@ -522,45 +663,37 @@ class SettingsDialog(QDialog):
             QCheckBox::indicator:checked {{ background-color: {t.accent_dark}; border-color: {t.accent_border}; }}
             QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
                 background-color: {t.well_bg}; color: {t.text_primary};
-                border: 1px solid {t.card_border}; border-radius: 8px; padding: 5px 8px; font-size: 12px;
+                border: 1px solid {t.card_border}; border-radius: 8px; padding: 6px 8px;
             }}
             QPushButton {{
                 background-color: {t.btn_bg}; color: {t.text_primary};
-                border: 1px solid {t.btn_border}; border-radius: 10px; padding: 7px 14px; font-weight: 600; font-size: 12px;
+                border: 1px solid {t.card_border}; border-radius: 9px; padding: 7px 14px; font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
             QPushButton#saveBtn {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t.accent_light}, stop:1 {t.accent_dark});
-                color: {t.accent_btn_text}; border: 1px solid {t.accent_border}; font-weight: 700;
+                background-color: {t.accent_dark}; color: {t.accent_btn_text}; border: none; font-weight: 700;
             }}
             """
         )
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(18, 16, 18, 16)
-        outer.setSpacing(12)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
+
         self.view = SettingsView(config, embedded=False, parent=self)
-        outer.addWidget(self.view, stretch=1)
+        root.addWidget(self.view, stretch=1)
 
         btn_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset Defaults")
-        reset_btn.clicked.connect(self.view._reset_defaults)
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Save Changes")
-        save_btn.setObjectName("saveBtn")
-        save_btn.clicked.connect(self.accept)
-        btn_row.addWidget(reset_btn)
         btn_row.addStretch()
-        btn_row.addWidget(cancel_btn)
-        btn_row.addWidget(save_btn)
-        outer.addLayout(btn_row)
-
-    def update_calibration(self, yaw: object, pitch: object, ear: object) -> None:
-        self.view.update_calibration(yaw, pitch, ear)
-
-    def build_config(self) -> AppConfig:
-        return self.view.build_config()
+        close_btn = QPushButton("Close")
+        close_btn.setObjectName("saveBtn")
+        close_btn.clicked.connect(self.accept)
+        btn_row.addWidget(close_btn)
+        root.addLayout(btn_row)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()), is_dark=get_theme(self._base_config.theme).is_dark)
+        enable_windows_acrylic(int(self.winId()))
+
+    def build_config(self) -> AppConfig:
+        return self.view.build_config()

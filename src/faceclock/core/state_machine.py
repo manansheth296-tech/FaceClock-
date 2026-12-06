@@ -87,6 +87,31 @@ class StudyStateMachine:
         self._return_since = None
         self.state = StudyState.STUDYING
 
+    def reclaim_pause_seconds(
+        self,
+        now: float,
+        seconds: float,
+        *,
+        from_blocked: bool = False,
+    ) -> float:
+        """Move up to `seconds` from away/blocked pause back into active study without double-counting."""
+        if self.state == StudyState.IDLE or seconds <= 0.0:
+            return 0.0
+        self._accumulate(now)
+        if from_blocked:
+            reclaim = min(float(seconds), self.counters.paused_blocked_seconds)
+            self.counters.paused_blocked_seconds -= reclaim
+        else:
+            reclaim = min(float(seconds), self.counters.paused_away_seconds)
+            self.counters.paused_away_seconds -= reclaim
+        self.counters.active_study_seconds += reclaim
+        if self.state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP):
+            self._away_since = None
+            self._return_since = None
+            self.blocked_reason = None
+            self.state = StudyState.STUDYING
+        return reclaim
+
     def stop(self, now: float) -> SessionCounters:
         """Stop the session and return final accumulated counters."""
         if self.state != StudyState.IDLE:

@@ -69,6 +69,8 @@ class UIStateSnapshot:
     pomodoro_remaining_seconds: float
     ollama_status: str = "Off"
     pause_reason: str = ""
+    can_add_time_back: bool = False
+    can_allow_session: bool = False
     time_stops: tuple[TimeStop, ...] = ()
     target_stop_minutes: int = 0
 
@@ -445,6 +447,12 @@ class AppBlockerWorker(QThread):
         super().__init__(parent)
         self._config = config
         self._running = True
+        self._lock = threading.Lock()
+        self._session_allowed: set[str] = set()
+
+    def set_session_allowed_titles(self, titles: set[str]) -> None:
+        with self._lock:
+            self._session_allowed = set(titles)
 
     def stop_worker(self) -> None:
         self._running = False
@@ -452,11 +460,14 @@ class AppBlockerWorker(QThread):
 
     def run(self) -> None:
         while self._running:
+            with self._lock:
+                allowed_session = tuple(self._session_allowed)
             reason = find_blocked_reason(
                 blocked_processes=self._config.blocked_processes,
                 blocked_window_keywords=self._config.blocked_window_keywords,
                 check_all_visible_windows=self._config.check_all_visible_windows,
                 allowed_window_keywords=self._config.allowed_window_keywords,
+                session_allowed_titles=allowed_session,
             )
             self.blocker_updated.emit(reason)
             time.sleep(max(0.5, self._config.app_poll_interval_seconds))
@@ -509,6 +520,10 @@ class StudyController(QObject):
         self._last_pitch: float | None = None
         self._last_ear: float | None = None
         self._last_pause_reason = ""
+        self._session_allowed_windows: set[str] = set()
+        self._last_pause_started_mono: float | None = None
+        self._last_pause_was_blocked: bool = False
+        self._last_unrecovered_pause: tuple[int | None, float, bool] | None = None
 
         # Study snapshots & nudges & Pomodoro
         self._last_snapshot_time = 0.0
@@ -560,6 +575,10 @@ class StudyController(QObject):
         self._current_interval_state = StudyState.STUDYING.value
         self._current_interval_start = self._session_started_at
         self._last_pause_reason = ""
+        self._session_allowed_windows.clear()
+        self._last_pause_started_mono = None
+        self._last_pause_was_blocked = False
+        self._last_unrecovered_pause = None
         self._is_studying = True
         self._ai_status = "Starting camera..."
         self._blocked_reason = None
@@ -594,6 +613,52 @@ class StudyController(QObject):
             self.resume_manual()
         else:
             self.pause_manual()
+
+    def add_time_back(self) -> float:
+        """Recover the current or most recent false pause back into active study time."""
+        now = time.monotonic()
+        if (
+            self.machine.state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP)
+            and self._last_pause_started_mono is not None
+        ):
+            reclaim_s = max(0.0, now - self._last_pause_started_mono)
+            reclaimed = self.machine.reclaim_pause_seconds(
+                now, reclaim_s, from_blocked=self._last_pause_was_blocked
+            )
+            self._current_interval_state = StudyState.STUDYING.value
+            self._last_pause_started_mono = None
+            self._last_unrecovered_pause = None
+            self._last_pause_reason = ""
+            self.db.mark_latest_pause_corrected(reclaimed)
+            self._emit_snapshot()
+            return reclaimed
+
+        if self._last_unrecovered_pause is not None and self.machine.state == StudyState.STUDYING:
+            idx, dur, was_blocked = self._last_unrecovered_pause
+            reclaimed = self.machine.reclaim_pause_seconds(now, dur, from_blocked=was_blocked)
+            if idx is not None and 0 <= idx < len(self._intervals):
+                _, s_dt, e_dt = self._intervals[idx]
+                self._intervals[idx] = (StudyState.STUDYING.value, s_dt, e_dt)
+            self._last_unrecovered_pause = None
+            self.db.mark_latest_pause_corrected(reclaimed)
+            self._emit_snapshot()
+            return reclaimed
+        return 0.0
+
+    def allow_for_this_session(self) -> bool:
+        """Temporarily allow the currently blocked window title for this study session."""
+        reason = self.machine.blocked_reason or ""
+        if not reason.startswith("Window: "):
+            return False
+        title = reason[len("Window: "):].strip()
+        if not title:
+            return False
+        self._session_allowed_windows.add(title)
+        if self._blocker_worker is not None:
+            self._blocker_worker.set_session_allowed_titles(self._session_allowed_windows)
+        self._blocked_reason = None
+        self._on_tick()
+        return True
 
     def set_active_subject(self, subject: str) -> None:
         self.config.active_subject = subject or "General"
@@ -778,6 +843,7 @@ class StudyController(QObject):
         self._start_standby_presence()
         if self._blocker_worker is None:
             self._blocker_worker = AppBlockerWorker(self.config, self)
+            self._blocker_worker.set_session_allowed_titles(self._session_allowed_windows)
             self._blocker_worker.blocker_updated.connect(self._on_blocker_updated)
             self._blocker_worker.start()
 
@@ -826,12 +892,18 @@ class StudyController(QObject):
 
         if new_state != prev_state:
             wall_now = datetime.now()
+            prev_interval_idx: int | None = None
+            prev_dur = 0.0
             if self._current_interval_state is not None and self._current_interval_start is not None:
+                prev_dur = max(0.0, (wall_now - self._current_interval_start).total_seconds())
                 self._intervals.append((self._current_interval_state, self._current_interval_start, wall_now))
+                prev_interval_idx = len(self._intervals) - 1
             self._current_interval_state = new_state.value
             self._current_interval_start = wall_now
 
             if new_state == StudyState.PAUSED_AWAY:
+                self._last_pause_started_mono = now
+                self._last_pause_was_blocked = False
                 self._last_pause_reason = self._plain_pause_reason(self._ai_status)
                 self.db.log_pause_event(
                     occurred_at=wall_now,
@@ -841,6 +913,8 @@ class StudyController(QObject):
                     ear=self._last_ear,
                 )
             elif new_state == StudyState.PAUSED_BLOCKED_APP:
+                self._last_pause_started_mono = now
+                self._last_pause_was_blocked = True
                 blk = self.machine.blocked_reason or "Blocked app"
                 self._last_pause_reason = blk
                 self.db.log_pause_event(
@@ -851,8 +925,16 @@ class StudyController(QObject):
                     ear=self._last_ear,
                 )
             elif new_state == StudyState.PAUSED_MANUAL:
+                self._last_pause_started_mono = None
                 self._last_pause_reason = "Paused manually"
             elif new_state == StudyState.STUDYING:
+                if prev_state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP) and prev_dur > 0.0:
+                    self._last_unrecovered_pause = (
+                        prev_interval_idx,
+                        prev_dur,
+                        prev_state == StudyState.PAUSED_BLOCKED_APP,
+                    )
+                self._last_pause_started_mono = None
                 self._last_pause_reason = ""
 
         # Distraction nudge after prolonged block
@@ -1015,6 +1097,18 @@ class StudyController(QObject):
             pomodoro_remaining_seconds=max(0.0, pomo_target - self._pomodoro_phase_elapsed),
             ollama_status=self._ollama_status,
             pause_reason=self._last_pause_reason,
+            can_add_time_back=(
+                self.machine.state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP)
+                or (
+                    self.machine.state == StudyState.STUDYING
+                    and self._last_unrecovered_pause is not None
+                )
+            ),
+            can_allow_session=(
+                self.machine.state == StudyState.PAUSED_BLOCKED_APP
+                and bool(self.machine.blocked_reason)
+                and str(self.machine.blocked_reason).startswith("Window: ")
+            ),
             time_stops=tuple(self._time_stops),
             target_stop_minutes=self._target_stop_minutes,
         )

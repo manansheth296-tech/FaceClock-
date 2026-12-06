@@ -48,7 +48,7 @@ class DailyStudyStat:
 class SessionDatabase:
     """Manages local SQLite storage of FaceClock study sessions and snapshots."""
 
-    CURRENT_SCHEMA_VERSION = 2
+    CURRENT_SCHEMA_VERSION = 3
 
     def __init__(self, db_path: Path = Path("faceclock_sessions.db")) -> None:
         self.db_path = db_path
@@ -95,6 +95,11 @@ class SessionDatabase:
         if version < 2:
             self._migrate_to_v2()
             version = 2
+            self._set_schema_version(version)
+
+        if version < 3:
+            self._migrate_to_v3()
+            version = 3
             self._set_schema_version(version)
 
         self._conn.commit()
@@ -161,6 +166,29 @@ class SessionDatabase:
             )
             """
         )
+
+    def _migrate_to_v3(self) -> None:
+        cols = {
+            r["name"] for r in self._conn.execute("PRAGMA table_info(pause_events)").fetchall()
+        }
+        if "recovered_seconds" not in cols:
+            self._conn.execute(
+                "ALTER TABLE pause_events ADD COLUMN recovered_seconds REAL NOT NULL DEFAULT 0.0"
+            )
+
+    def mark_latest_pause_corrected(self, recovered_seconds: float) -> bool:
+        """Mark the most recent pause_events row as user-corrected."""
+        row = self._conn.execute(
+            "SELECT id FROM pause_events ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return False
+        self._conn.execute(
+            "UPDATE pause_events SET corrected = 1, recovered_seconds = ? WHERE id = ?",
+            (max(0.0, float(recovered_seconds)), int(row["id"])),
+        )
+        self._conn.commit()
+        return True
 
     def save_session(
         self,

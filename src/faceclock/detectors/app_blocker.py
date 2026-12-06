@@ -71,6 +71,7 @@ def find_blocked_reason(
     blocked_window_keywords: Iterable[str],
     check_all_visible_windows: bool = False,
     allowed_window_keywords: Iterable[str] = (),
+    session_allowed_titles: Iterable[str] = (),
     *,
     process_names: set[str] | None = None,
     foreground_title: str | None = None,
@@ -94,6 +95,7 @@ def find_blocked_reason(
         for akw in allowed_window_keywords
         if akw.strip()
     ]
+    session_allowed = {t.strip().lower() for t in session_allowed_titles if t.strip()}
 
     if check_all_visible_windows:
         titles = visible_titles if visible_titles is not None else get_visible_window_titles()
@@ -103,6 +105,8 @@ def find_blocked_reason(
 
     for title in titles:
         lowered = title.lower()
+        if lowered in session_allowed:
+            continue
         if allowed_patterns and _is_window_allowed(lowered, allowed_patterns):
             continue
         for kw in keywords:

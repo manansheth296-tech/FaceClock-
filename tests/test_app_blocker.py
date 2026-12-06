@@ -73,3 +73,27 @@ def test_allowed_window_keywords_whole_word_matching() -> None:
     )
     assert blocked_reason is not None
     assert "YouTube" in blocked_reason
+
+
+def test_session_allowed_titles_unblocks_only_that_window() -> None:
+    allowed_title = "Funny Cats - YouTube - Google Chrome"
+    assert (
+        find_blocked_reason(
+            blocked_processes=[],
+            blocked_window_keywords=["youtube", "twitch"],
+            session_allowed_titles=[allowed_title],
+            process_names={"chrome.exe"},
+            foreground_title=allowed_title,
+        )
+        is None
+    )
+    assert (
+        find_blocked_reason(
+            blocked_processes=[],
+            blocked_window_keywords=["youtube", "twitch"],
+            session_allowed_titles=[allowed_title],
+            process_names={"chrome.exe"},
+            foreground_title="Gaming Stream - Twitch",
+        )
+        == "Window: Gaming Stream - Twitch"
+    )
