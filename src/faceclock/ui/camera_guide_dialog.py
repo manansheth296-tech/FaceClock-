@@ -100,6 +100,15 @@ class CameraGuideDialog(QDialog):
         self.qr_lbl.setPixmap(make_qr_pixmap(url, 158))
         top_lay.addWidget(self.qr_lbl)
 
+        self.live_phone_preview = QLabel("Phone Preview\n(waiting...)")
+        self.live_phone_preview.setFixedSize(180, 135)
+        self.live_phone_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.live_phone_preview.setStyleSheet(
+            f"background-color: {t.well_bg}; border: 1px solid {t.card_border}; border-radius: 10px;"
+            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
+        )
+        top_lay.addWidget(self.live_phone_preview)
+
         info_col = QVBoxLayout()
         info_col.setSpacing(8)
         hdr = QLabel("Built-in FaceClock Phone Camera")
@@ -147,7 +156,7 @@ class CameraGuideDialog(QDialog):
         root.addLayout(bot_row)
 
         self._poll = QTimer(self)
-        self._poll.setInterval(500)
+        self._poll.setInterval(120)
         self._poll.timeout.connect(self._refresh_status)
         self._poll.start()
         self._refresh_status()
@@ -212,12 +221,18 @@ class CameraGuideDialog(QDialog):
         self.conn_lbl.setText("Status: URL copied to clipboard!")
 
     def _refresh_status(self) -> None:
+        from faceclock.core.controller import prescale_for_preview
+
         frm = self.controller.phone_cam_server.get_latest_frame()
         if frm is not None:
             h, w = frm.shape[:2]
             self.conn_lbl.setText(f"Status: Phone Cam connected ({w}x{h}) — streaming locally!")
+            q_img = prescale_for_preview(frm, (180, 135))
+            self.live_phone_preview.setPixmap(QPixmap.fromImage(q_img))
         else:
             self.conn_lbl.setText("Status: Waiting for phone browser to tap Start Camera...")
+            self.live_phone_preview.setPixmap(QPixmap())
+            self.live_phone_preview.setText("Phone Preview\n(waiting...)")
 
     def _enable_dual_with_phone(self) -> None:
         new_cfg = replace(

@@ -182,7 +182,11 @@ class MainWindow(QMainWindow):
         self.studio_page = self._build_studio_page()
         self.ambient_view = AmbientView(self.ambient_mixer, controller.config.theme, self)
         self.insights_view = InsightsView(self.controller)
-        self.settings_view = SettingsView(self.controller.config, embedded=True)
+        self.settings_view = SettingsView(
+            self.controller.config,
+            embedded=True,
+            phone_cam_server=self.controller.phone_cam_server,
+        )
         self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
         self.settings_view.calibration_requested.connect(self._open_calibration_wizard)
         self.settings_view.guide_requested.connect(self._open_camera_guide)

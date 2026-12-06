@@ -42,9 +42,17 @@ class SettingsView(QWidget):
     calibration_requested = Signal()
     guide_requested = Signal()
 
-    def __init__(self, config: AppConfig, embedded: bool = True, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        embedded: bool = True,
+        parent: QWidget | None = None,
+        *,
+        phone_cam_server: object | None = None,
+    ) -> None:
         super().__init__(parent)
         self._base_config = config
+        self._phone_cam_server = phone_cam_server
         self._theme = get_theme(config.theme)
         self._embedded = embedded
         self._loading = True
@@ -280,11 +288,15 @@ class SettingsView(QWidget):
         cam_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.camera_combo = QComboBox()
         refresh_cam_btn = QPushButton("Refresh")
-        refresh_cam_btn.setFixedWidth(78)
+        refresh_cam_btn.setFixedWidth(74)
         refresh_cam_btn.clicked.connect(self._refresh_cameras)
+        test_prim_btn = QPushButton("Test")
+        test_prim_btn.setFixedWidth(60)
+        test_prim_btn.clicked.connect(lambda: self._test_camera_role("primary"))
         cam_row.addWidget(cam_lbl)
         cam_row.addWidget(self.camera_combo, stretch=1)
         cam_row.addWidget(refresh_cam_btn)
+        cam_row.addWidget(test_prim_btn)
         cam_lay.addLayout(cam_row)
 
         backup_row = QHBoxLayout()
@@ -292,8 +304,12 @@ class SettingsView(QWidget):
         backup_lbl = QLabel("Backup (5s fallback):")
         backup_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.backup_camera_combo = QComboBox()
+        test_bkp_btn = QPushButton("Test")
+        test_bkp_btn.setFixedWidth(60)
+        test_bkp_btn.clicked.connect(lambda: self._test_camera_role("backup"))
         backup_row.addWidget(backup_lbl)
         backup_row.addWidget(self.backup_camera_combo, stretch=1)
+        backup_row.addWidget(test_bkp_btn)
         cam_lay.addLayout(backup_row)
 
         self._populate_cameras(
@@ -334,9 +350,13 @@ class SettingsView(QWidget):
         )
         self.sec_source_combo.currentIndexChanged.connect(self._sync_dual_cam_visibility)
         self.sec_camera_combo = QComboBox()
+        test_sec_btn = QPushButton("Test")
+        test_sec_btn.setFixedWidth(60)
+        test_sec_btn.clicked.connect(lambda: self._test_camera_role("secondary"))
         sec_row.addWidget(sec_lbl)
         sec_row.addWidget(self.sec_source_combo, stretch=1)
         sec_row.addWidget(self.sec_camera_combo, stretch=1)
+        sec_row.addWidget(test_sec_btn)
         dual_lay.addLayout(sec_row)
 
         self.sec_ip_edit = QLineEdit(config.secondary_ip_camera_url)
@@ -345,6 +365,25 @@ class SettingsView(QWidget):
         cam_lay.addWidget(self.dual_panel)
         self._populate_secondary_cameras(config.secondary_camera_index)
         self._sync_dual_cam_visibility()
+
+        self.cam_test_panel = QWidget()
+        self.cam_test_panel.setVisible(False)
+        test_lay = QHBoxLayout(self.cam_test_panel)
+        test_lay.setContentsMargins(0, 4, 0, 0)
+        test_lay.setSpacing(10)
+        self.cam_test_thumb = QLabel()
+        self.cam_test_thumb.setFixedSize(128, 96)
+        self.cam_test_thumb.setStyleSheet(
+            f"background-color: {t.btn_bg}; border-radius: 8px;"
+        )
+        self.cam_test_status = QLabel("")
+        self.cam_test_status.setWordWrap(True)
+        self.cam_test_status.setStyleSheet(
+            f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
+        )
+        test_lay.addWidget(self.cam_test_thumb)
+        test_lay.addWidget(self.cam_test_status, stretch=1)
+        cam_lay.addWidget(self.cam_test_panel)
 
         root.addWidget(cam_card)
 
@@ -595,8 +634,99 @@ class SettingsView(QWidget):
         )
 
     def _sync_ip_cam_visibility(self) -> None:
-        is_ip = str(self.source_mode_combo.currentData()) == "ip_stream"
-        self.ip_cam_panel.setVisible(is_ip)
+        mode = str(self.source_mode_combo.currentData())
+        self.ip_cam_panel.setVisible(mode == "ip_stream")
+        if hasattr(self, "camera_combo"):
+            self.camera_combo.setEnabled(mode == "usb")
+
+    def _test_camera_role(self, role: str) -> None:
+        from PySide6.QtGui import QPixmap
+        import cv2
+        from faceclock.core.controller import (
+            is_valid_camera_frame,
+            prescale_for_preview,
+            validate_ip_camera_url,
+        )
+
+        self.cam_test_panel.setVisible(True)
+        frame = None
+        label = role.capitalize()
+
+        if role == "backup":
+            idx = int(self.backup_camera_combo.currentData() or 0)
+            src_mode, source = "usb", idx
+            label = f"Backup USB #{idx}"
+        elif role == "secondary":
+            src_mode = str(self.sec_source_combo.currentData())
+            if src_mode == "usb":
+                idx = int(self.sec_camera_combo.currentData() or 0)
+                source = idx
+                label = f"Camera 2 USB #{idx}"
+            elif src_mode == "ip_stream":
+                ok_u, res_u = validate_ip_camera_url(self.sec_ip_edit.text())
+                if not ok_u:
+                    self.cam_test_thumb.setPixmap(QPixmap())
+                    self.cam_test_status.setText(f"Camera 2 URL invalid: {res_u}")
+                    return
+                source = res_u
+                label = "Camera 2 IP Stream"
+            else:
+                source = "phone_cam"
+                label = "Camera 2 Phone Cam (QR)"
+        else:
+            src_mode = str(self.source_mode_combo.currentData())
+            if src_mode == "usb":
+                idx = int(self.camera_combo.currentData() or 0)
+                source = idx
+                label = f"Primary USB #{idx}"
+            elif src_mode == "ip_stream":
+                ok_u, res_u = validate_ip_camera_url(self.ip_url_edit.text())
+                if not ok_u:
+                    self.cam_test_thumb.setPixmap(QPixmap())
+                    self.cam_test_status.setText(f"Primary URL invalid: {res_u}")
+                    return
+                source = res_u
+                label = "Primary IP Stream"
+            else:
+                source = "phone_cam"
+                label = "Primary Phone Cam (QR)"
+
+        if src_mode == "phone_cam":
+            srv = self._phone_cam_server
+            if srv is not None and hasattr(srv, "get_latest_frame"):
+                frame = srv.get_latest_frame()
+            if is_valid_camera_frame(frame is not None, frame) and frame is not None:
+                h, w = frame.shape[:2]
+                self.cam_test_thumb.setPixmap(QPixmap.fromImage(prescale_for_preview(frame, (128, 96))))
+                self.cam_test_status.setText(f"{label} working ({w}x{h})!")
+            else:
+                self.cam_test_thumb.setPixmap(QPixmap())
+                self.cam_test_status.setText(
+                    f"{label} not streaming yet — click 'Setup Guide & QR...' and tap Start Camera on your phone."
+                )
+            return
+
+        cap = (
+            cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+            if isinstance(source, str)
+            else cv2.VideoCapture(source, cv2.CAP_DSHOW)
+        )
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(source)
+        try:
+            ok, frm = cap.read() if cap.isOpened() else (False, None)
+            if is_valid_camera_frame(ok, frm) and frm is not None:
+                h, w = frm.shape[:2]
+                self.cam_test_thumb.setPixmap(QPixmap.fromImage(prescale_for_preview(frm, (128, 96))))
+                self.cam_test_status.setText(f"{label} working ({w}x{h})!")
+            else:
+                self.cam_test_thumb.setPixmap(QPixmap())
+                self.cam_test_status.setText(
+                    f"{label} returned no valid frame (check connection or Virtual Cam)."
+                )
+        finally:
+            cap.release()
 
     def _sync_dual_cam_visibility(self) -> None:
         enabled = self.dual_cam_chk.isChecked()
