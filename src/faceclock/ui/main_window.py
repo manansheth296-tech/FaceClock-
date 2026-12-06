@@ -732,12 +732,10 @@ class MainWindow(QMainWindow):
 
     def _on_preview_frame(self, q_image: object) -> None:
         if isinstance(q_image, QImage) and self.preview_chk.isChecked():
-            pix = QPixmap.fromImage(q_image).scaled(
-                self.preview_label.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
+            self.controller.set_preview_size(
+                self.preview_label.width(), self.preview_label.height()
             )
-            self.preview_label.setPixmap(pix)
+            self.preview_label.setPixmap(QPixmap.fromImage(q_image))
         elif not self.preview_chk.isChecked():
             self.preview_label.setText("Camera preview hidden")
 

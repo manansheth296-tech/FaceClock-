@@ -286,3 +286,57 @@ def test_schema_version_meta_and_v1_upgrade(tmp_path: Path) -> None:
         assert "subject" in cols
     finally:
         upgraded.close()
+
+
+def test_washed_out_virtual_cam_frame_rejected() -> None:
+    from faceclock.core.controller import is_valid_camera_frame
+
+    # Simulate Phone Link disconnected bright white-to-tan vertical gradient
+    grad_col = np.linspace(255, 200, 480, dtype=np.uint8)[:, None]
+    washed_out = np.repeat(grad_col, 640, axis=1)
+    washed_out_bgr = np.stack([washed_out, washed_out, washed_out], axis=-1)
+    assert is_valid_camera_frame(True, washed_out_bgr) is False
+
+    rng = np.random.default_rng(7)
+    real_like = rng.integers(30, 210, size=(480, 640, 3), dtype=np.uint8)
+    assert is_valid_camera_frame(True, real_like) is True
+
+
+def test_effective_eye_alarm_seconds_pitch_scaled() -> None:
+    from faceclock.core.controller import effective_eye_alarm_seconds
+
+    assert effective_eye_alarm_seconds(20.0, 0.0) == 20.0
+    assert effective_eye_alarm_seconds(20.0, None) == 20.0
+    assert effective_eye_alarm_seconds(20.0, -20.0) >= 35.0
+
+
+def test_prescale_for_preview() -> None:
+    from faceclock.core.controller import prescale_for_preview
+
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    q_img = prescale_for_preview(frame, (320, 240))
+    assert q_img.width() == 320
+    assert q_img.height() == 240
+
+
+def test_benchmark_harness_evaluates_sequence() -> None:
+    from faceclock.detectors.benchmark import evaluate_frame_sequence
+    from faceclock.detectors.presence import DEFAULT_MODEL_PATH
+
+    detector = FacePresenceDetector(model_path=DEFAULT_MODEL_PATH, detection_mode="presence_only")
+    try:
+        frames = [np.zeros((240, 320, 3), dtype=np.uint8) for _ in range(5)]
+        res = evaluate_frame_sequence(
+            frames,
+            detector,
+            expected_studying=False,
+            clip_name="away_synthetic",
+            fps=5.0,
+            away_grace_seconds=0.2,
+            return_confirm_seconds=0.2,
+        )
+        assert res.total_frames == 5
+        assert res.first_pause_seconds is not None
+        assert res.avg_inference_ms >= 0.0
+    finally:
+        detector.close()

@@ -73,10 +73,53 @@ class UIStateSnapshot:
     target_stop_minutes: int = 0
 
 
+def is_valid_camera_frame(ok: bool, frame: np.ndarray | None) -> bool:
+    """Return False for failed reads, solid-black frames, or washed-out virtual-cam placeholders."""
+    if not ok or frame is None or frame.size == 0:
+        return False
+    if int(frame.max()) < 12 or float(np.std(frame)) < 2.0:
+        return False
+    # Detect bright, low-edge gradient placeholders (e.g. disconnected Phone Link virtual cam)
+    small = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    bright_ratio = float(np.mean(gray >= 235))
+    mean_luma = float(np.mean(gray))
+    lap_std = float(np.std(cv2.Laplacian(gray, cv2.CV_32F)))
+    if (bright_ratio >= 0.45 and lap_std < 6.0) or (mean_luma >= 215.0 and lap_std < 8.0):
+        return False
+    return True
+
+
+def effective_eye_alarm_seconds(base_seconds: float, pitch: float | None) -> float:
+    """Scale eye-closure wake-up delay when looking down so reading doesn't false-alarm,
+    while still catching nodding-off postures instead of disabling the alarm."""
+    if pitch is not None and pitch < -12.0:
+        return max(base_seconds * 2.0, base_seconds + 15.0)
+    return base_seconds
+
+
+def prescale_for_preview(frame_bgr: np.ndarray, target_size: tuple[int, int]) -> QImage:
+    """Resize BGR frame to fit target_size off the GUI thread and return a detached QImage."""
+    h, w = frame_bgr.shape[:2]
+    max_w = max(160, int(target_size[0]))
+    max_h = max(120, int(target_size[1]))
+    if w > max_w or h > max_h:
+        scale = min(max_w / w, max_h / h)
+        new_w = max(2, int(w * scale))
+        new_h = max(2, int(h * scale))
+        resized = cv2.resize(frame_bgr, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    else:
+        resized = frame_bgr
+    rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+    rh, rw, ch = rgb.shape
+    return QImage(rgb.data, rw, rh, ch * rw, QImage.Format.Format_RGB888).copy()
+
+
 class PresenceWorker(QThread):
-    """Background thread running local webcam capture + MediaPipe/YuNet + optional VLM."""
+    """Background thread running 24-30fps preview capture decoupled from adaptive AI inference."""
 
     presence_updated = Signal(bool, str, object)
+    preview_ready = Signal(object)
     calibration_updated = Signal(object, object, object)
     eyes_closed_updated = Signal(bool)
     frame_captured = Signal(object)
@@ -86,6 +129,7 @@ class PresenceWorker(QThread):
         self._config = config
         self._running = True
         self._show_preview = config.show_camera_preview
+        self._preview_target_size: tuple[int, int] = (480, 320)
         self._vlm_lock = threading.Lock()
         self._vlm_in_flight = False
         self._vlm_last_check = 0.0
@@ -95,6 +139,10 @@ class PresenceWorker(QThread):
 
     def set_show_preview(self, enabled: bool) -> None:
         self._show_preview = enabled
+
+    def set_preview_size(self, width: int, height: int) -> None:
+        if width >= 120 and height >= 90:
+            self._preview_target_size = (width, height)
 
     def get_latest_frame(self) -> np.ndarray | None:
         with self._frame_lock:
@@ -117,13 +165,8 @@ class PresenceWorker(QThread):
         return None
 
     def _is_valid_frame(self, ok: bool, frame: np.ndarray | None) -> bool:
-        """Return False for failed reads or solid-black/dead virtual camera frames."""
-        if not ok or frame is None or frame.size == 0:
-            return False
-        # Disconnected Windows Virtual Cameras often emit solid black/uniform frames
-        if int(frame.max()) < 12 or float(np.std(frame)) < 2.0:
-            return False
-        return True
+        """Return False for failed reads, solid-black, or washed-out virtual-cam frames."""
+        return is_valid_camera_frame(ok, frame)
 
     def _connect_with_timeout(
         self, index: int, timeout_seconds: float
@@ -182,7 +225,7 @@ class PresenceWorker(QThread):
                 self.presence_updated.emit(False, "Camera unavailable", None)
                 return
 
-            frame_idx = 0
+            ai_step = 0
             last_is_studying = True
             last_reason = "Starting..."
             last_phone_box: tuple[int, int, int, int] | None = None
@@ -192,6 +235,13 @@ class PresenceWorker(QThread):
             failed_since: float | None = None
             prev_small_gray: np.ndarray | None = None
             frozen_since: float | None = None
+
+            preview_dt = 1.0 / max(10, min(30, int(self._config.preview_fps)))
+            fast_ai_dt = 1.0 / max(2.0, float(self._config.ai_inference_fps))
+            slow_ai_dt = 1.0 / max(0.5, float(self._config.low_power_fps))
+            next_ai_at = 0.0
+            stable_ai_ticks = 0
+            low_power_active = False
 
             def _switch_to_backup(reason_msg: str) -> bool:
                 nonlocal cap, pending_frame, using_backup, failed_since, prev_small_gray, frozen_since
@@ -208,6 +258,7 @@ class PresenceWorker(QThread):
                 return True
 
             while self._running:
+                loop_start = time.monotonic()
                 if pending_frame is not None:
                     ok, frame = True, pending_frame
                     pending_frame = None
@@ -236,30 +287,53 @@ class PresenceWorker(QThread):
                 failed_since = None
 
                 # Detect frozen/static frames from Phone Link / Virtual Camera disconnects
+                # and reuse the 64x48 thumbnail for instant low-power motion wake-up.
                 curr_small_gray = cv2.cvtColor(cv2.resize(frame, (64, 48)), cv2.COLOR_BGR2GRAY)
-                if prev_small_gray is not None and not using_backup and backup_idx != primary_idx:
-                    diff_mean = float(np.mean(cv2.absdiff(curr_small_gray, prev_small_gray)))
-                    now_t = time.monotonic()
-                    if diff_mean < 0.25:
-                        if frozen_since is None:
-                            frozen_since = now_t
-                        elif now_t - frozen_since >= timeout_s:
-                            if not _switch_to_backup(
-                                f"Camera {primary_idx} frozen — switching to backup {backup_idx}..."
-                            ):
-                                return
-                            continue
-                    else:
-                        frozen_since = None
+                motion_diff = 0.0
+                if prev_small_gray is not None:
+                    motion_diff = float(np.mean(cv2.absdiff(curr_small_gray, prev_small_gray)))
+                    if not using_backup and backup_idx != primary_idx:
+                        now_t = time.monotonic()
+                        if motion_diff < 0.25:
+                            if frozen_since is None:
+                                frozen_since = now_t
+                            elif now_t - frozen_since >= timeout_s:
+                                if not _switch_to_backup(
+                                    f"Camera {primary_idx} frozen — switching to backup {backup_idx}..."
+                                ):
+                                    return
+                                continue
+                        else:
+                            frozen_since = None
+                    if low_power_active and motion_diff > 6.0:
+                        low_power_active = False
+                        stable_ai_ticks = 0
+                        next_ai_at = 0.0
                 prev_small_gray = curr_small_gray
 
                 frame = cv2.flip(frame, 1)
                 with self._frame_lock:
                     self._latest_frame = frame
-                frame_idx += 1
 
-                if frame_idx % 2 == 1:
-                    ts_ms = int(time.monotonic() * 1000)
+                now_t = time.monotonic()
+                display_bgr = frame
+                if now_t >= next_ai_at:
+                    ai_step += 1
+                    ts_ms = int(now_t * 1000)
+                    prev_studying = last_is_studying
+
+                    if phone_detector is not None and phone_detector.available and ai_step % 2 == 1:
+                        p_res = phone_detector.detect_phone(frame)
+                        if p_res.phone_detected:
+                            last_phone_box = p_res.box
+                            last_phone_conf = p_res.confidence
+                            phone_hold_ticks = 2
+                        elif phone_hold_ticks > 0:
+                            phone_hold_ticks -= 1
+                        else:
+                            last_phone_box = None
+                            last_phone_conf = 0.0
+
                     result = detector.analyze_frame(
                         frame,
                         annotate=self._show_preview,
@@ -289,12 +363,29 @@ class PresenceWorker(QThread):
                                     last_is_studying = False
                                 last_reason = v_reason
 
-                    display_bgr = (
-                        result.annotated_frame
-                        if result.annotated_frame is not None
-                        else frame
-                    )
-                    if self._show_preview and last_phone_box is not None:
+                    if result.annotated_frame is not None:
+                        display_bgr = result.annotated_frame
+
+                    if (
+                        self._config.enable_adaptive_low_power
+                        and result.face_detected
+                        and last_is_studying
+                        and last_phone_box is None
+                        and last_is_studying == prev_studying
+                    ):
+                        stable_ai_ticks += 1
+                        low_power_active = stable_ai_ticks >= 12
+                    else:
+                        stable_ai_ticks = 0
+                        low_power_active = False
+
+                    next_ai_at = now_t + (slow_ai_dt if low_power_active else fast_ai_dt)
+                    self.presence_updated.emit(last_is_studying, last_reason, None)
+
+                if self._show_preview:
+                    if last_phone_box is not None:
+                        if display_bgr is frame:
+                            display_bgr = frame.copy()
                         px, py, pw, ph = last_phone_box
                         cv2.rectangle(display_bgr, (px, py), (px + pw, py + ph), (171, 180, 255), 2)
                         cv2.putText(
@@ -306,29 +397,12 @@ class PresenceWorker(QThread):
                             (171, 180, 255),
                             2,
                         )
-                else:
-                    # Interleave YOLOv8n phone check on even frames (~every 4th frame) for 2x faster response
-                    if phone_detector is not None and phone_detector.available and frame_idx % 4 == 2:
-                        p_res = phone_detector.detect_phone(frame)
-                        if p_res.phone_detected:
-                            last_phone_box = p_res.box
-                            last_phone_conf = p_res.confidence
-                            phone_hold_ticks = 2
-                        elif phone_hold_ticks > 0:
-                            phone_hold_ticks -= 1
-                        else:
-                            last_phone_box = None
-                            last_phone_conf = 0.0
-                    display_bgr = frame
+                    q_image = prescale_for_preview(display_bgr, self._preview_target_size)
+                    self.preview_ready.emit(q_image)
 
-                q_image = None
-                if self._show_preview:
-                    rgb = cv2.cvtColor(display_bgr, cv2.COLOR_BGR2RGB)
-                    h, w, ch = rgb.shape
-                    q_image = QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
-
-                self.presence_updated.emit(last_is_studying, last_reason, q_image)
-                time.sleep(0.04)
+                sleep_s = preview_dt - (time.monotonic() - loop_start)
+                if sleep_s > 0.002:
+                    time.sleep(sleep_s)
         except Exception as exc:
             self.presence_updated.emit(False, f"Camera error: {exc}", None)
         finally:
@@ -599,6 +673,10 @@ class StudyController(QObject):
         if not enabled:
             self.preview_frame_ready.emit(None)
 
+    def set_preview_size(self, width: int, height: int) -> None:
+        if self._presence_worker is not None:
+            self._presence_worker.set_preview_size(width, height)
+
     def apply_config(self, new_config: AppConfig) -> None:
         """Save updated config and apply thresholds/workers."""
         self.config = new_config
@@ -691,6 +769,7 @@ class StudyController(QObject):
         if self._presence_worker is None:
             self._presence_worker = PresenceWorker(self.config, self)
             self._presence_worker.presence_updated.connect(self._on_presence_updated)
+            self._presence_worker.preview_ready.connect(self.preview_frame_ready)
             self._presence_worker.calibration_updated.connect(self._on_calibration)
             self._presence_worker.eyes_closed_updated.connect(self._on_eyes_closed_updated)
             self._presence_worker.start()
@@ -802,7 +881,11 @@ class StudyController(QObject):
             if self._eyes_closed_since is None:
                 self._eyes_closed_since = now
             elif (
-                now - self._eyes_closed_since >= self.config.eye_closed_alarm_seconds
+                now
+                - self._eyes_closed_since
+                >= effective_eye_alarm_seconds(
+                    self.config.eye_closed_alarm_seconds, self._last_pitch
+                )
                 and now - self._last_eye_alarm_at >= 6.0
             ):
                 self._last_eye_alarm_at = now

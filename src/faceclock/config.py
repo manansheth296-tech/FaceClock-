@@ -79,6 +79,10 @@ class AppConfig:
     backup_camera_index: int = 0
     camera_connect_timeout_seconds: float = 5.0
     poll_interval_seconds: float = 0.1
+    preview_fps: int = 28
+    ai_inference_fps: float = 6.5
+    enable_adaptive_low_power: bool = True
+    low_power_fps: float = 1.0
     away_grace_seconds: float = 8.0
     return_confirm_seconds: float = 2.0
 
