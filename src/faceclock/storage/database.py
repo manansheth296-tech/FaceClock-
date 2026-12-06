@@ -48,6 +48,8 @@ class DailyStudyStat:
 class SessionDatabase:
     """Manages local SQLite storage of FaceClock study sessions and snapshots."""
 
+    CURRENT_SCHEMA_VERSION = 2
+
     def __init__(self, db_path: Path = Path("faceclock_sessions.db")) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,7 +57,49 @@ class SessionDatabase:
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 
+    def get_schema_version(self) -> int:
+        """Return the current persisted SQLite schema version from the meta table."""
+        row = self._conn.execute(
+            "SELECT value FROM meta WHERE key = 'schema_version'"
+        ).fetchone()
+        return int(row["value"]) if row is not None else 0
+
+    def _set_schema_version(self, version: int) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
+            (str(version),),
+        )
+
     def _init_schema(self) -> None:
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        version = self.get_schema_version()
+        if version == 0:
+            has_sessions = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'"
+            ).fetchone()
+            if has_sessions is not None:
+                version = 1
+
+        if version < 1:
+            self._migrate_to_v1()
+            version = 1
+            self._set_schema_version(version)
+
+        if version < 2:
+            self._migrate_to_v2()
+            version = 2
+            self._set_schema_version(version)
+
+        self._conn.commit()
+
+    def _migrate_to_v1(self) -> None:
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS sessions (
@@ -70,14 +114,6 @@ class SessionDatabase:
             )
             """
         )
-        cols = {
-            r["name"] for r in self._conn.execute("PRAGMA table_info(sessions)").fetchall()
-        }
-        if "subject" not in cols:
-            self._conn.execute(
-                "ALTER TABLE sessions ADD COLUMN subject TEXT NOT NULL DEFAULT 'General'"
-            )
-
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS snapshots (
@@ -90,6 +126,16 @@ class SessionDatabase:
             )
             """
         )
+
+    def _migrate_to_v2(self) -> None:
+        cols = {
+            r["name"] for r in self._conn.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        if "subject" not in cols:
+            self._conn.execute(
+                "ALTER TABLE sessions ADD COLUMN subject TEXT NOT NULL DEFAULT 'General'"
+            )
+
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS session_intervals (
@@ -115,7 +161,6 @@ class SessionDatabase:
             )
             """
         )
-        self._conn.commit()
 
     def save_session(
         self,

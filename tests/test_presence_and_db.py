@@ -228,3 +228,61 @@ def test_log_pause_event_and_delete_all_snapshots(tmp_path: Path) -> None:
         assert db.get_recent_snapshots() == []
     finally:
         db.close()
+
+
+def test_schema_version_meta_and_v1_upgrade(tmp_path: Path) -> None:
+    import sqlite3
+
+    fresh_db = SessionDatabase(tmp_path / "fresh.db")
+    try:
+        assert fresh_db.get_schema_version() == SessionDatabase.CURRENT_SCHEMA_VERSION
+    finally:
+        fresh_db.close()
+
+    # Simulate an existing V1 database without a meta table or V2 tables
+    v1_path = tmp_path / "legacy_v1.db"
+    conn = sqlite3.connect(str(v1_path))
+    conn.execute(
+        """
+        CREATE TABLE sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at TEXT NOT NULL,
+            ended_at TEXT NOT NULL,
+            active_study_seconds REAL NOT NULL,
+            paused_away_seconds REAL NOT NULL,
+            paused_blocked_seconds REAL NOT NULL,
+            paused_manual_seconds REAL NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER,
+            captured_at TEXT NOT NULL,
+            image_path TEXT NOT NULL,
+            state TEXT NOT NULL,
+            reason TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    upgraded = SessionDatabase(v1_path)
+    try:
+        assert upgraded.get_schema_version() == 2
+        tables = {
+            r[0]
+            for r in upgraded._conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert {"meta", "sessions", "snapshots", "session_intervals", "pause_events"} <= tables
+        cols = {
+            r["name"] for r in upgraded._conn.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        assert "subject" in cols
+    finally:
+        upgraded.close()
