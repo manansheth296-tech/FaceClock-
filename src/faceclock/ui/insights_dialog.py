@@ -156,7 +156,7 @@ class InsightsView(QWidget):
         stats = self.controller.db.get_daily_stats(days=7)
         total_week = sum(s.active_seconds for s in stats)
         avg_day = total_week / 7.0
-        streak = self.controller.db.get_streak_days(self.controller.config.daily_goal_minutes * 60.0)
+        streak = self.controller.db.get_streak_days(self.controller.config.streak_minimum_minutes * 60.0)
 
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
@@ -207,12 +207,18 @@ class InsightsView(QWidget):
         outer.setContentsMargins(16, 14, 16, 14)
         outer.setSpacing(10)
 
+        top_bar = QHBoxLayout()
         info = QLabel(
-            "Periodic local snapshots captured during sessions so you can verify when you were studying vs. distracted."
+            "Local snapshots (off by default). Enable in Preferences -> Pause-only or periodic audit."
         )
         info.setWordWrap(True)
         info.setStyleSheet(f"font-size: 11px; color: {th.text_secondary};")
-        outer.addWidget(info)
+        del_btn = QPushButton("Delete All Audit Data")
+        del_btn.setAutoDefault(False)
+        del_btn.clicked.connect(self._delete_all_snapshots)
+        top_bar.addWidget(info, stretch=1)
+        top_bar.addWidget(del_btn)
+        outer.addLayout(top_bar)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -279,6 +285,18 @@ class InsightsView(QWidget):
         lay.addWidget(state_lbl)
         lay.addWidget(reason_lbl)
         return card
+
+    def _delete_all_snapshots(self) -> None:
+        reply = QMessageBox.question(
+            self,
+            "Delete All Audit Data",
+            "Delete all locally stored study audit photos and records?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            removed = self.controller.db.delete_all_snapshots()
+            self.refresh()
+            QMessageBox.information(self, "Deleted", f"Removed {removed} audit snapshot(s).")
 
     def _export_csv(self) -> None:
         default_name = f"faceclock_sessions_{datetime.now().strftime('%Y%m%d')}.csv"

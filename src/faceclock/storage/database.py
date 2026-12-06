@@ -90,6 +90,31 @@ class SessionDatabase:
             )
             """
         )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS session_intervals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                state TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                ended_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pause_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER,
+                occurred_at TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                yaw REAL,
+                pitch REAL,
+                ear REAL,
+                corrected INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
         self._conn.commit()
 
     def save_session(
@@ -217,15 +242,141 @@ class SessionDatabase:
             cursor = next_midnight
         return result
 
+    def save_session_intervals(
+        self,
+        session_id: int,
+        intervals: list[tuple[str, datetime, datetime]],
+    ) -> None:
+        """Persist exact timestamped state intervals for a completed session."""
+        if not intervals:
+            return
+        self._conn.executemany(
+            """
+            INSERT INTO session_intervals (session_id, state, started_at, ended_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (
+                    session_id,
+                    state,
+                    s_dt.isoformat(timespec="seconds"),
+                    e_dt.isoformat(timespec="seconds"),
+                )
+                for state, s_dt, e_dt in intervals
+                if e_dt > s_dt
+            ],
+        )
+        self._conn.commit()
+
+    def log_pause_event(
+        self,
+        occurred_at: datetime,
+        reason: str,
+        yaw: float | None = None,
+        pitch: float | None = None,
+        ear: float | None = None,
+        session_id: int | None = None,
+    ) -> int:
+        """Log a pause event with measured head-pose/EAR telemetry for threshold tuning."""
+        cur = self._conn.execute(
+            """
+            INSERT INTO pause_events (session_id, occurred_at, reason, yaw, pitch, ear, corrected)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            """,
+            (
+                session_id,
+                occurred_at.isoformat(timespec="seconds"),
+                reason,
+                yaw,
+                pitch,
+                ear,
+            ),
+        )
+        self._conn.commit()
+        return int(cur.lastrowid)
+
+    def purge_old_snapshots(self, retention_days: int) -> int:
+        """Delete snapshot records and local image files older than retention_days."""
+        if retention_days <= 0:
+            return 0
+        cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+        rows = self._conn.execute(
+            "SELECT id, image_path FROM snapshots WHERE captured_at < ?",
+            (cutoff,),
+        ).fetchall()
+        for r in rows:
+            try:
+                p = Path(str(r["image_path"]))
+                if p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
+        if rows:
+            self._conn.execute("DELETE FROM snapshots WHERE captured_at < ?", (cutoff,))
+            self._conn.commit()
+        return len(rows)
+
+    def delete_all_snapshots(self) -> int:
+        """Delete all stored study audit snapshots and their image files."""
+        rows = self._conn.execute("SELECT image_path FROM snapshots").fetchall()
+        for r in rows:
+            try:
+                p = Path(str(r["image_path"]))
+                if p.is_file():
+                    p.unlink()
+            except OSError:
+                pass
+        self._conn.execute("DELETE FROM snapshots")
+        self._conn.commit()
+        return len(rows)
+
     def _aggregate_by_day(self) -> dict[str, tuple[float, float, float]]:
+        totals: dict[str, tuple[float, float, float]] = {}
+
+        # Prefer exact timestamped intervals when available for a session
+        interval_rows = self._conn.execute(
+            "SELECT session_id, state, started_at, ended_at FROM session_intervals"
+        ).fetchall()
+        sessions_with_intervals: set[int] = set()
+        for r in interval_rows:
+            sid = int(r["session_id"])
+            sessions_with_intervals.add(sid)
+            state = str(r["state"]).lower()
+            try:
+                s_dt = datetime.fromisoformat(str(r["started_at"]))
+                e_dt = datetime.fromisoformat(str(r["ended_at"]))
+            except ValueError:
+                continue
+            if e_dt <= s_dt:
+                continue
+            cursor = s_dt
+            while cursor.date() <= e_dt.date():
+                next_mid = datetime.combine(cursor.date() + timedelta(days=1), datetime.min.time())
+                slice_end = min(e_dt, next_mid)
+                secs = max(0.0, (slice_end - cursor).total_seconds())
+                day = cursor.date().isoformat()
+                p_act, p_awy, p_blk = totals.get(day, (0.0, 0.0, 0.0))
+                if state == "studying":
+                    p_act += secs
+                elif state == "paused_away":
+                    p_awy += secs
+                elif state == "paused_blocked_app":
+                    p_blk += secs
+                totals[day] = (p_act, p_awy, p_blk)
+                if slice_end >= e_dt:
+                    break
+                cursor = next_mid
+
+        # Fallback for legacy V1 sessions that have no rows in session_intervals
         rows = self._conn.execute(
             """
-            SELECT started_at, ended_at, active_study_seconds, paused_away_seconds, paused_blocked_seconds
+            SELECT id, started_at, ended_at, active_study_seconds, paused_away_seconds, paused_blocked_seconds
             FROM sessions
             """
         ).fetchall()
-        totals: dict[str, tuple[float, float, float]] = {}
         for r in rows:
+            if int(r["id"]) in sessions_with_intervals:
+                continue
             parts = self._split_session_across_days(
                 str(r["started_at"]),
                 str(r["ended_at"]),
@@ -268,22 +419,39 @@ class SessionDatabase:
         daily_goal_seconds: float = 0.0,
         today: datetime | None = None,
     ) -> int:
-        """Count consecutive days meeting the study goal (or >60s if goal is 0)."""
+        """Count consecutive days meeting the streak minimum, with 1 freeze earned per 7-day run."""
         threshold = max(60.0, daily_goal_seconds) if daily_goal_seconds > 0 else 60.0
         by_day = self._aggregate_by_day()
         totals = {day: vals[0] for day, vals in by_day.items()}
+        if not totals:
+            return 0
 
+        earliest = min(datetime.fromisoformat(d).date() for d in totals)
         ref_date = (today or datetime.now()).date()
-        streak = 0
-        # Allow today to still be in progress if yesterday met the goal
-        if totals.get(ref_date.isoformat(), 0.0) >= threshold:
-            cursor = ref_date
-        else:
-            cursor = ref_date - timedelta(days=1)
 
-        while totals.get(cursor.isoformat(), 0.0) >= threshold:
-            streak += 1
-            cursor -= timedelta(days=1)
+        # Walk forward chronologically so earned freezes (1 per 7 consecutive study days) are exact
+        streak = 0
+        freezes = 0
+        days_since_freeze_grant = 0
+        cursor = earliest
+        while cursor <= ref_date:
+            met = totals.get(cursor.isoformat(), 0.0) >= threshold
+            if met:
+                streak += 1
+                days_since_freeze_grant += 1
+                if days_since_freeze_grant >= 7:
+                    freezes += 1
+                    days_since_freeze_grant = 0
+            elif cursor == ref_date:
+                # Today is still in progress; preserve yesterday's streak
+                break
+            elif freezes > 0 and streak > 0:
+                freezes -= 1
+            else:
+                streak = 0
+                freezes = 0
+                days_since_freeze_grant = 0
+            cursor += timedelta(days=1)
         return streak
 
     def get_recent_sessions(self, limit: int = 10) -> list[StudySessionRecord]:

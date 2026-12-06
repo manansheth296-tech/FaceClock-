@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import re
 from collections.abc import Iterable
 
 import psutil
@@ -61,10 +62,15 @@ def get_visible_window_titles() -> list[str]:
     return titles
 
 
+def _is_window_allowed(lowered_title: str, allowed_patterns: list[re.Pattern[str]]) -> bool:
+    return any(pat.search(lowered_title) for pat in allowed_patterns)
+
+
 def find_blocked_reason(
     blocked_processes: Iterable[str],
     blocked_window_keywords: Iterable[str],
     check_all_visible_windows: bool = False,
+    allowed_window_keywords: Iterable[str] = (),
     *,
     process_names: set[str] | None = None,
     foreground_title: str | None = None,
@@ -83,6 +89,12 @@ def find_blocked_reason(
     if not keywords:
         return None
 
+    allowed_patterns = [
+        re.compile(rf"\b{re.escape(akw.strip().lower())}\b")
+        for akw in allowed_window_keywords
+        if akw.strip()
+    ]
+
     if check_all_visible_windows:
         titles = visible_titles if visible_titles is not None else get_visible_window_titles()
     else:
@@ -91,6 +103,8 @@ def find_blocked_reason(
 
     for title in titles:
         lowered = title.lower()
+        if allowed_patterns and _is_window_allowed(lowered, allowed_patterns):
+            continue
         for kw in keywords:
             if kw in lowered:
                 short_title = title if len(title) <= 42 else f"{title[:39]}..."

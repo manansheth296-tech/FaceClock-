@@ -1,6 +1,6 @@
 """Unit tests for head-pose attention evaluation and SQLite session storage."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -139,5 +139,92 @@ def test_overnight_session_splits_across_dates(tmp_path: Path) -> None:
         )
         assert abs(db.get_today_study_seconds(today=dec3_night) - 5400.0) < 1.0
         assert abs(db.get_today_study_seconds(today=dec4_morning) - 16200.0) < 1.0
+    finally:
+        db.close()
+
+
+def test_save_session_intervals_exact_midnight_split(tmp_path: Path) -> None:
+    db = SessionDatabase(tmp_path / "intervals.db")
+    try:
+        t0 = datetime(2026, 12, 3, 23, 30, 0)
+        midnight = datetime(2026, 12, 4, 0, 0, 0)
+        t1 = datetime(2026, 12, 4, 0, 30, 0)
+        session_id = db.save_session(
+            started_at=t0,
+            ended_at=t1,
+            active_study_seconds=1800.0,
+            paused_away_seconds=1800.0,
+            paused_blocked_seconds=0.0,
+            paused_manual_seconds=0.0,
+            subject="Late Study",
+        )
+        db.save_session_intervals(
+            session_id,
+            [
+                ("studying", t0, midnight),
+                ("paused_away", midnight, t1),
+            ],
+        )
+        assert abs(db.get_today_study_seconds(today=t0) - 1800.0) < 1.0
+        assert abs(db.get_today_study_seconds(today=t1) - 0.0) < 1.0
+    finally:
+        db.close()
+
+
+def test_streak_days_with_earned_freeze(tmp_path: Path) -> None:
+    db = SessionDatabase(tmp_path / "streak.db")
+    try:
+        # 7 consecutive days (Dec 2..Dec 8) earn 1 freeze, skip Dec 9, study Dec 10 -> streak 8.
+        for day in range(2, 9):
+            start = datetime(2026, 12, day, 10, 0, 0)
+            db.save_session(
+                started_at=start,
+                ended_at=start + timedelta(minutes=30),
+                active_study_seconds=1800.0,
+                paused_away_seconds=0.0,
+                paused_blocked_seconds=0.0,
+                paused_manual_seconds=0.0,
+                subject="General",
+            )
+        dec10 = datetime(2026, 12, 10, 10, 0, 0)
+        db.save_session(
+            started_at=dec10,
+            ended_at=dec10 + timedelta(minutes=30),
+            active_study_seconds=1800.0,
+            paused_away_seconds=0.0,
+            paused_blocked_seconds=0.0,
+            paused_manual_seconds=0.0,
+            subject="General",
+        )
+        assert db.get_streak_days(daily_goal_seconds=1200.0, today=dec10) == 8
+    finally:
+        db.close()
+
+
+def test_log_pause_event_and_delete_all_snapshots(tmp_path: Path) -> None:
+    db = SessionDatabase(tmp_path / "audit.db")
+    try:
+        now = datetime(2026, 12, 6, 14, 0, 0)
+        event_id = db.log_pause_event(
+            occurred_at=now,
+            reason="Looking away",
+            yaw=42.5,
+            pitch=-5.0,
+            ear=0.28,
+        )
+        assert event_id > 0
+
+        snap_file = tmp_path / "snap_away.jpg"
+        snap_file.write_bytes(b"fake-jpg")
+        db.save_snapshot(
+            captured_at=now,
+            image_path=str(snap_file),
+            state="PAUSED_AWAY",
+            reason="Looking away",
+        )
+        deleted = db.delete_all_snapshots()
+        assert deleted == 1
+        assert not snap_file.exists()
+        assert db.get_recent_snapshots() == []
     finally:
         db.close()

@@ -44,3 +44,32 @@ def test_check_all_visible_windows_flag() -> None:
     )
     assert reason is not None
     assert "YouTube" in reason
+
+
+def test_allowed_window_keywords_whole_word_matching() -> None:
+    from faceclock.config import DEFAULT_ALLOWED_WINDOW_KEYWORDS, FOCUS_PROFILES
+
+    assert "mit" not in DEFAULT_ALLOWED_WINDOW_KEYWORDS
+    assert "study" not in DEFAULT_ALLOWED_WINDOW_KEYWORDS
+    assert "youtube" not in FOCUS_PROFILES["Lecture"]["blocked_window_keywords"]
+
+    allowed_reason = find_blocked_reason(
+        blocked_processes=[],
+        blocked_window_keywords=["youtube"],
+        allowed_window_keywords=DEFAULT_ALLOWED_WINDOW_KEYWORDS,
+        process_names={"chrome.exe"},
+        foreground_title="CS50 Lecture 1 - YouTube - Google Chrome",
+    )
+    assert allowed_reason is None
+
+    # Whole-word matching: "limit" or "mitigate" must not match if someone adds "mit",
+    # and default allowlist must not allow unrelated YouTube videos.
+    blocked_reason = find_blocked_reason(
+        blocked_processes=[],
+        blocked_window_keywords=["youtube"],
+        allowed_window_keywords=DEFAULT_ALLOWED_WINDOW_KEYWORDS,
+        process_names={"chrome.exe"},
+        foreground_title="Limitless Gaming Highlights - YouTube - Google Chrome",
+    )
+    assert blocked_reason is not None
+    assert "YouTube" in blocked_reason

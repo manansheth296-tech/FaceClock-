@@ -765,8 +765,11 @@ class MainWindow(QMainWindow):
         self.ai_label.setText(snap.ai_status)
 
         if self.controller.config.enable_study_snapshots:
-            interval_s = int(self.controller.config.snapshot_interval_seconds)
-            self.priv_note_lbl.setText(f"Local audit snapshots every {interval_s}s • Zero cloud")
+            if self.controller.config.pause_only_snapshots:
+                self.priv_note_lbl.setText("Pause-only audit photos • Zero cloud")
+            else:
+                interval_s = int(self.controller.config.snapshot_interval_seconds)
+                self.priv_note_lbl.setText(f"Local audit snapshots every {interval_s}s • Zero cloud")
         else:
             self.priv_note_lbl.setText("No frames saved to disk • Zero cloud")
 
@@ -788,10 +791,11 @@ class MainWindow(QMainWindow):
         else:
             self.pomo_badge.setVisible(False)
 
+        away_reason = snap.pause_reason or "Away"
         badge_styles = {
             StudyState.IDLE: ("●  IDLE — Ready to study", self._theme.well_bg, self._theme.text_secondary),
             StudyState.STUDYING: ("●  STUDYING — Focused", "rgba(16,185,129,0.18)", "#34D399" if self._theme.is_dark else "#059669"),
-            StudyState.PAUSED_AWAY: ("●  PAUSED — Away", "rgba(245,158,11,0.18)", "#FBBF24" if self._theme.is_dark else "#D97706"),
+            StudyState.PAUSED_AWAY: (f"●  PAUSED — {away_reason}", "rgba(245,158,11,0.18)", "#FBBF24" if self._theme.is_dark else "#D97706"),
             StudyState.PAUSED_BLOCKED_APP: (
                 f"●  PAUSED — {snap.blocked_reason or 'Blocked'}",
                 "rgba(244,63,94,0.20)",
@@ -801,6 +805,7 @@ class MainWindow(QMainWindow):
         }
         text, bg, fg = badge_styles[snap.state]
         self.status_badge.setText(text)
+        self.status_badge.setToolTip(snap.ai_status)
         self.status_badge.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border: 1px solid {fg};"
             "border-radius: 12px; padding: 4px 12px; font-weight: 700; font-size: 11px;"

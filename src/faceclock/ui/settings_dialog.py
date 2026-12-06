@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from faceclock.config import (
+    DEFAULT_ALLOWED_WINDOW_KEYWORDS,
     DEFAULT_BLOCKED_PROCESSES,
     DEFAULT_BLOCKED_WINDOW_KEYWORDS,
     FOCUS_PROFILES,
@@ -218,6 +219,11 @@ class SettingsView(QWidget):
         self.goal_spin.setSuffix(" min")
         self.goal_spin.setValue(config.daily_goal_minutes)
 
+        streak_card, self.streak_min_spin = self._make_spin_card("Streak Min", is_float=False)
+        self.streak_min_spin.setRange(1, 240)
+        self.streak_min_spin.setSuffix(" min")
+        self.streak_min_spin.setValue(config.streak_minimum_minutes)
+
         pomo_w_card, self.pomo_work_spin = self._make_spin_card("Pomodoro Work", is_float=False)
         self.pomo_work_spin.setRange(5, 180)
         self.pomo_work_spin.setSuffix(" min")
@@ -229,6 +235,7 @@ class SettingsView(QWidget):
         self.pomo_break_spin.setValue(config.pomodoro_break_minutes)
 
         goals_row.addWidget(goal_card)
+        goals_row.addWidget(streak_card)
         goals_row.addWidget(pomo_w_card)
         goals_row.addWidget(pomo_b_card)
         root.addLayout(goals_row)
@@ -238,17 +245,27 @@ class SettingsView(QWidget):
         root.addWidget(self.pomo_chk)
 
         snap_row = QHBoxLayout()
-        self.snap_chk = QCheckBox("Capture periodic Study Audit Photos locally")
+        self.snap_chk = QCheckBox("Study Audit Photos")
         self.snap_chk.setChecked(config.enable_study_snapshots)
+        self.pause_only_snap_chk = QCheckBox("Pause-only")
+        self.pause_only_snap_chk.setChecked(config.pause_only_snapshots)
         snap_lbl = QLabel("Every:")
         self.snap_interval_spin = QSpinBox()
         self.snap_interval_spin.setRange(15, 1800)
         self.snap_interval_spin.setSuffix(" s")
         self.snap_interval_spin.setValue(int(config.snapshot_interval_seconds))
+        keep_lbl = QLabel("Keep:")
+        self.retention_spin = QSpinBox()
+        self.retention_spin.setRange(1, 90)
+        self.retention_spin.setSuffix(" d")
+        self.retention_spin.setValue(config.snapshot_retention_days)
         snap_row.addWidget(self.snap_chk)
+        snap_row.addWidget(self.pause_only_snap_chk)
         snap_row.addStretch()
         snap_row.addWidget(snap_lbl)
         snap_row.addWidget(self.snap_interval_spin)
+        snap_row.addWidget(keep_lbl)
+        snap_row.addWidget(self.retention_spin)
         root.addLayout(snap_row)
 
         theme_row = QHBoxLayout()
@@ -327,8 +344,17 @@ class SettingsView(QWidget):
         kw_col.addWidget(kw_lbl)
         kw_col.addWidget(self.kw_edit)
 
+        allow_col = QVBoxLayout()
+        allow_lbl = QLabel(f"Allowed Lecture Words ({len(config.allowed_window_keywords)})")
+        allow_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self._muted_labels.append(allow_lbl)
+        self.allow_edit = QPlainTextEdit("\n".join(config.allowed_window_keywords))
+        allow_col.addWidget(allow_lbl)
+        allow_col.addWidget(self.allow_edit)
+
         lists_row.addLayout(proc_col)
         lists_row.addLayout(kw_col)
+        lists_row.addLayout(allow_col)
         root.addLayout(lists_row, stretch=1)
 
         return page
@@ -400,11 +426,14 @@ class SettingsView(QWidget):
         self.vlm_chk.setChecked(False)
         self.vlm_model_edit.setText("moondream")
         self.goal_spin.setValue(120)
+        self.streak_min_spin.setValue(20)
         self.pomo_chk.setChecked(False)
         self.pomo_work_spin.setValue(50)
         self.pomo_break_spin.setValue(10)
-        self.snap_chk.setChecked(True)
+        self.snap_chk.setChecked(False)
+        self.pause_only_snap_chk.setChecked(False)
         self.snap_interval_spin.setValue(120)
+        self.retention_spin.setValue(7)
         self.theme_combo.setCurrentText("Midnight Glass")
         self.minimize_mini_chk.setChecked(False)
         self.notify_chk.setChecked(True)
@@ -412,6 +441,7 @@ class SettingsView(QWidget):
         self.profile_combo.setCurrentText("Deep Study")
         self.proc_edit.setPlainText("\n".join(DEFAULT_BLOCKED_PROCESSES))
         self.kw_edit.setPlainText("\n".join(DEFAULT_BLOCKED_WINDOW_KEYWORDS))
+        self.allow_edit.setPlainText("\n".join(DEFAULT_ALLOWED_WINDOW_KEYWORDS))
 
     def build_config(self) -> AppConfig:
         """Return an updated AppConfig from the view fields."""
@@ -423,6 +453,11 @@ class SettingsView(QWidget):
         keywords = [
             line.strip()
             for line in self.kw_edit.toPlainText().splitlines()
+            if line.strip()
+        ]
+        allowed = [
+            line.strip()
+            for line in self.allow_edit.toPlainText().splitlines()
             if line.strip()
         ]
         return replace(
@@ -440,11 +475,14 @@ class SettingsView(QWidget):
             enable_vlm_check=self.vlm_chk.isChecked(),
             vlm_model=self.vlm_model_edit.text().strip() or "moondream",
             daily_goal_minutes=self.goal_spin.value(),
+            streak_minimum_minutes=self.streak_min_spin.value(),
             pomodoro_enabled=self.pomo_chk.isChecked(),
             pomodoro_work_minutes=self.pomo_work_spin.value(),
             pomodoro_break_minutes=self.pomo_break_spin.value(),
             enable_study_snapshots=self.snap_chk.isChecked(),
+            pause_only_snapshots=self.pause_only_snap_chk.isChecked(),
             snapshot_interval_seconds=float(self.snap_interval_spin.value()),
+            snapshot_retention_days=self.retention_spin.value(),
             theme=self.theme_combo.currentText(),
             minimize_to_mini_clock=self.minimize_mini_chk.isChecked(),
             enable_notifications=self.notify_chk.isChecked(),
@@ -452,6 +490,7 @@ class SettingsView(QWidget):
             active_profile=self.profile_combo.currentText(),
             blocked_processes=processes,
             blocked_window_keywords=keywords,
+            allowed_window_keywords=allowed,
         )
 
 

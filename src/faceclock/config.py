@@ -30,6 +30,15 @@ DEFAULT_BLOCKED_WINDOW_KEYWORDS: list[str] = [
     "steam",
 ]
 
+DEFAULT_ALLOWED_WINDOW_KEYWORDS: list[str] = [
+    "lecture",
+    "course",
+    "tutorial",
+    "opencourseware",
+    "khan academy",
+    "nptel",
+]
+
 DEFAULT_SUBJECT_TAGS: list[str] = [
     "General",
     "Coding",
@@ -42,6 +51,12 @@ FOCUS_PROFILES: dict[str, dict[str, list[str]]] = {
     "Deep Study": {
         "blocked_processes": list(DEFAULT_BLOCKED_PROCESSES),
         "blocked_window_keywords": list(DEFAULT_BLOCKED_WINDOW_KEYWORDS),
+    },
+    "Lecture": {
+        "blocked_processes": list(DEFAULT_BLOCKED_PROCESSES),
+        "blocked_window_keywords": [
+            kw for kw in DEFAULT_BLOCKED_WINDOW_KEYWORDS if kw != "youtube"
+        ],
     },
     "Coding": {
         "blocked_processes": [
@@ -89,12 +104,15 @@ class AppConfig:
     vlm_endpoint: str = "http://localhost:11434/api/generate"
     vlm_interval_seconds: float = 5.0
 
-    # Study Snapshot Audit (periodic local photo log)
-    enable_study_snapshots: bool = True
+    # Study Snapshot Audit (privacy-first: off by default, pause-only opt-in)
+    enable_study_snapshots: bool = False
+    pause_only_snapshots: bool = False
     snapshot_interval_seconds: float = 120.0
+    snapshot_retention_days: int = 7
 
-    # Focus goals, Pomodoro & Subjects
+    # Focus goals, Streak, Pomodoro & Subjects
     daily_goal_minutes: int = 120
+    streak_minimum_minutes: int = 20
     pomodoro_enabled: bool = False
     pomodoro_work_minutes: int = 50
     pomodoro_break_minutes: int = 10
@@ -106,6 +124,9 @@ class AppConfig:
     blocked_processes: list[str] = field(default_factory=lambda: list(DEFAULT_BLOCKED_PROCESSES))
     blocked_window_keywords: list[str] = field(
         default_factory=lambda: list(DEFAULT_BLOCKED_WINDOW_KEYWORDS)
+    )
+    allowed_window_keywords: list[str] = field(
+        default_factory=lambda: list(DEFAULT_ALLOWED_WINDOW_KEYWORDS)
     )
     check_all_visible_windows: bool = True
     app_poll_interval_seconds: float = 2.0

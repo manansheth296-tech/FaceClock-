@@ -205,11 +205,13 @@ class MiniClockWindow(QWidget):
         self.time_label.setText(format_duration(snap.active_seconds))
         self.today_pill.setText(f"Today {_format_short_hm(snap.today_total_seconds)}")
 
+        away_hint = snap.pause_reason or "Auto-paused"
+        blk_hint = snap.blocked_reason or "Distraction"
         status_map = {
             StudyState.IDLE: ("● Idle", self._theme.text_secondary, "Standby", self._theme.card_border),
             StudyState.STUDYING: ("● Focused", "#34D399" if self._theme.is_dark else "#059669", "Active", "rgba(52, 211, 153, 0.55)"),
-            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24" if self._theme.is_dark else "#D97706", "Auto-paused", "rgba(251, 191, 36, 0.55)"),
-            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF" if self._theme.is_dark else "#E11D48", "Distraction", "rgba(253, 164, 175, 0.65)"),
+            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24" if self._theme.is_dark else "#D97706", away_hint, "rgba(251, 191, 36, 0.55)"),
+            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF" if self._theme.is_dark else "#E11D48", blk_hint, "rgba(253, 164, 175, 0.65)"),
             StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD" if self._theme.is_dark else "#7C3AED", "Manual halt", "rgba(196, 181, 253, 0.55)"),
         }
         text, color, hint, border_color = status_map[snap.state]
@@ -219,6 +221,7 @@ class MiniClockWindow(QWidget):
         stops_cnt = len(snap.time_stops)
         hint_txt = f"{hint} • {stops_cnt}s" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
         self.hint_label.setText(hint_txt)
+        self.hint_label.setToolTip(snap.ai_status)
         self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {color};")
 
         is_idle = snap.state == StudyState.IDLE

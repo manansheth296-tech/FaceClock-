@@ -68,6 +68,7 @@ class UIStateSnapshot:
     pomodoro_is_break: bool
     pomodoro_remaining_seconds: float
     ollama_status: str = "Off"
+    pause_reason: str = ""
     time_stops: tuple[TimeStop, ...] = ()
     target_stop_minutes: int = 0
 
@@ -381,6 +382,7 @@ class AppBlockerWorker(QThread):
                 blocked_processes=self._config.blocked_processes,
                 blocked_window_keywords=self._config.blocked_window_keywords,
                 check_all_visible_windows=self._config.check_all_visible_windows,
+                allowed_window_keywords=self._config.allowed_window_keywords,
             )
             self.blocker_updated.emit(reason)
             time.sleep(max(0.5, self._config.app_poll_interval_seconds))
@@ -422,7 +424,17 @@ class StudyController(QObject):
         self._ai_status = "Camera idle"
         self._blocked_reason: str | None = None
         self._today_saved_seconds = self.db.get_today_study_seconds()
-        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
+        self.db.purge_old_snapshots(self.config.snapshot_retention_days)
+        self._streak_days = self.db.get_streak_days(self.config.streak_minimum_minutes * 60.0)
+
+        # Interval & pause telemetry tracking
+        self._intervals: list[tuple[str, datetime, datetime]] = []
+        self._current_interval_state: str | None = None
+        self._current_interval_start: datetime | None = None
+        self._last_yaw: float | None = None
+        self._last_pitch: float | None = None
+        self._last_ear: float | None = None
+        self._last_pause_reason = ""
 
         # Study snapshots & nudges & Pomodoro
         self._last_snapshot_time = 0.0
@@ -470,6 +482,10 @@ class StudyController(QObject):
         if self.machine.state != StudyState.IDLE:
             return
         self._session_started_at = datetime.now()
+        self._intervals = []
+        self._current_interval_state = StudyState.STUDYING.value
+        self._current_interval_start = self._session_started_at
+        self._last_pause_reason = ""
         self._is_studying = True
         self._ai_status = "Starting camera..."
         self._blocked_reason = None
@@ -542,9 +558,14 @@ class StudyController(QObject):
         self._stop_workers()
 
         ended_at = datetime.now()
+        if self._current_interval_state is not None and self._current_interval_start is not None:
+            self._intervals.append((self._current_interval_state, self._current_interval_start, ended_at))
+        self._current_interval_state = None
+        self._current_interval_start = None
+
         started_at = self._session_started_at or ended_at
         if counters.total_elapsed_seconds >= 1.0:
-            self.db.save_session(
+            sid = self.db.save_session(
                 started_at=started_at,
                 ended_at=ended_at,
                 active_study_seconds=counters.active_study_seconds,
@@ -553,12 +574,16 @@ class StudyController(QObject):
                 paused_manual_seconds=counters.paused_manual_seconds,
                 subject=self.config.active_subject,
             )
+            self.db.save_session_intervals(sid, self._intervals)
 
+        self._intervals = []
+        self._last_pause_reason = ""
         self._session_started_at = None
         self._ai_status = "Camera idle"
         self._blocked_reason = None
         self._today_saved_seconds = self.db.get_today_study_seconds()
-        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
+        self.db.purge_old_snapshots(self.config.snapshot_retention_days)
+        self._streak_days = self.db.get_streak_days(self.config.streak_minimum_minutes * 60.0)
         self.sessions_changed.emit(self.get_recent_sessions())
         self.snapshots_changed.emit(self.get_recent_snapshots())
         self._emit_snapshot()
@@ -582,7 +607,7 @@ class StudyController(QObject):
             away_grace_seconds=new_config.away_grace_seconds,
             return_confirm_seconds=new_config.return_confirm_seconds,
         )
-        self._streak_days = self.db.get_streak_days(self.config.daily_goal_minutes * 60.0)
+        self._streak_days = self.db.get_streak_days(new_config.streak_minimum_minutes * 60.0)
         if new_config.enable_vlm_check:
             self._ollama_status = "Starting..."
             self._ensure_ollama_async()
@@ -656,11 +681,17 @@ class StudyController(QObject):
         self._ollama_status = status
         self.ollama_status_changed.emit(status)
 
+    def _on_calibration(self, yaw: object, pitch: object, ear: object) -> None:
+        self._last_yaw = float(yaw) if isinstance(yaw, (int, float)) else None
+        self._last_pitch = float(pitch) if isinstance(pitch, (int, float)) else None
+        self._last_ear = float(ear) if isinstance(ear, (int, float)) else None
+        self.calibration_updated.emit(yaw, pitch, ear)
+
     def _start_standby_presence(self) -> None:
         if self._presence_worker is None:
             self._presence_worker = PresenceWorker(self.config, self)
             self._presence_worker.presence_updated.connect(self._on_presence_updated)
-            self._presence_worker.calibration_updated.connect(self.calibration_updated.emit)
+            self._presence_worker.calibration_updated.connect(self._on_calibration)
             self._presence_worker.eyes_closed_updated.connect(self._on_eyes_closed_updated)
             self._presence_worker.start()
 
@@ -713,6 +744,37 @@ class StudyController(QObject):
             is_studying=self._is_studying,
             blocked_reason=self._blocked_reason,
         )
+
+        if new_state != prev_state:
+            wall_now = datetime.now()
+            if self._current_interval_state is not None and self._current_interval_start is not None:
+                self._intervals.append((self._current_interval_state, self._current_interval_start, wall_now))
+            self._current_interval_state = new_state.value
+            self._current_interval_start = wall_now
+
+            if new_state == StudyState.PAUSED_AWAY:
+                self._last_pause_reason = self._plain_pause_reason(self._ai_status)
+                self.db.log_pause_event(
+                    occurred_at=wall_now,
+                    reason=self._ai_status,
+                    yaw=self._last_yaw,
+                    pitch=self._last_pitch,
+                    ear=self._last_ear,
+                )
+            elif new_state == StudyState.PAUSED_BLOCKED_APP:
+                blk = self.machine.blocked_reason or "Blocked app"
+                self._last_pause_reason = blk
+                self.db.log_pause_event(
+                    occurred_at=wall_now,
+                    reason=blk,
+                    yaw=self._last_yaw,
+                    pitch=self._last_pitch,
+                    ear=self._last_ear,
+                )
+            elif new_state == StudyState.PAUSED_MANUAL:
+                self._last_pause_reason = "Paused manually"
+            elif new_state == StudyState.STUDYING:
+                self._last_pause_reason = ""
 
         # Distraction nudge after prolonged block
         if new_state == StudyState.PAUSED_BLOCKED_APP:
@@ -784,18 +846,36 @@ class StudyController(QObject):
                 f"Target time stop reached ({self._target_stop_minutes}m). Timer paused!"
             )
 
-        # Periodic Study Snapshot Audit (or on state change into Away/Blocked)
+        # Periodic or Pause-Only Study Snapshot Audit
         if self.config.enable_study_snapshots and self._presence_worker is not None:
             interval = max(10.0, self.config.snapshot_interval_seconds)
             state_changed_to_pause = (
                 prev_state == StudyState.STUDYING
                 and new_state in (StudyState.PAUSED_AWAY, StudyState.PAUSED_BLOCKED_APP)
             )
-            if (now - self._last_snapshot_time >= interval) or state_changed_to_pause:
+            should_capture = state_changed_to_pause or (
+                not self.config.pause_only_snapshots and (now - self._last_snapshot_time >= interval)
+            )
+            if should_capture:
                 self._capture_audit_snapshot(new_state)
                 self._last_snapshot_time = now
 
         self._emit_snapshot()
+
+    @staticmethod
+    def _plain_pause_reason(raw_reason: str) -> str:
+        low = raw_reason.lower()
+        if "phone" in low:
+            return "Phone detected"
+        if "yaw" in low or "looking away" in low:
+            return "Looking away"
+        if "pitch" in low or "looking up" in low or "looking too far down" in low:
+            return "Head angled away"
+        if "no face" in low:
+            return "Face out of view"
+        if "disconnected" in low or "frozen" in low or "unavailable" in low:
+            return "Camera disconnected"
+        return raw_reason or "Away"
 
     def _capture_audit_snapshot(self, state: StudyState) -> None:
         frame = self._presence_worker.get_latest_frame() if self._presence_worker else None
@@ -804,7 +884,8 @@ class StudyController(QObject):
         ts = datetime.now()
         day_dir = self.snapshots_dir / ts.strftime("%Y-%m-%d")
         day_dir.mkdir(parents=True, exist_ok=True)
-        img_path = day_dir / f"{ts.strftime('%H%M%S')}.jpg"
+        pred_tag = "present" if state == StudyState.STUDYING else "away"
+        img_path = day_dir / f"{ts.strftime('%H%M%S')}_{pred_tag}.jpg"
 
         h, w = frame.shape[:2]
         if w > 480:
@@ -850,6 +931,7 @@ class StudyController(QObject):
             pomodoro_is_break=self._pomodoro_is_break,
             pomodoro_remaining_seconds=max(0.0, pomo_target - self._pomodoro_phase_elapsed),
             ollama_status=self._ollama_status,
+            pause_reason=self._last_pause_reason,
             time_stops=tuple(self._time_stops),
             target_stop_minutes=self._target_stop_minutes,
         )
