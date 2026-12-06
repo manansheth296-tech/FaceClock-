@@ -1,0 +1,38 @@
+/* FaceClock — Cockpit Instrument Design Tokens */
+:root {
+  /* Colors: Matte Carbon Chassis + Signal Orange Accent (No Purple/Violet/Beige) */
+  --fc-bg-chassis: #0E1012;
+  --fc-bg-rail: #121418;
+  --fc-bg-panel: #15181C;
+  --fc-bg-well: #1B1F24;
+  --fc-border-hairline: #262B33;
+  --fc-border-strong: #363D48;
+
+  --fc-text-primary: #F2F4F7;
+  --fc-text-secondary: #8B949E;
+  --fc-text-muted: #525A65;
+
+  --fc-accent: #FF5500;
+  --fc-accent-hover: #FF6E26;
+  --fc-accent-tint: rgba(255, 85, 0, 0.14);
+  --fc-state-active: #22C55E;
+  --fc-state-blocked: #EF4444;
+
+  /* Typography: Bahnschrift / DIN Sans + JetBrains Mono */
+  --fc-font-ui: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --fc-font-mono: 'JetBrains Mono', 'Consolas', monospace;
+  --fc-text-hero: 38px;
+  --fc-text-title: 18px;
+  --fc-text-body: 13px;
+  --fc-text-label: 11px;
+  --fc-text-micro: 10px;
+
+  /* Spacing & Sharp Hardware Radius */
+  --fc-space-1: 4px;
+  --fc-space-2: 8px;
+  --fc-space-3: 12px;
+  --fc-space-4: 16px;
+  --fc-space-6: 24px;
+  --fc-radius-sharp: 2px;
+  --fc-radius-control: 4px;
+}

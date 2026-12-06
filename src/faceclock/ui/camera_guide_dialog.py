@@ -57,22 +57,22 @@ class CameraGuideDialog(QDialog):
         self.resize(620, 500)
         self.setStyleSheet(
             f"""
-            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
-            QFrame#guideCard {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 14px; }}
-            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 12px; }}
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Bahnschrift', 'Segoe UI', sans-serif; }}
+            QFrame#guideCard {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 4px; }}
+            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 4px; }}
             QTabBar::tab {{
                 background-color: {t.btn_bg}; color: {t.text_secondary}; padding: 8px 14px;
-                border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 4px; font-weight: 600;
+                border-radius: 3px; margin-right: 4px; font-weight: 600;
             }}
             QTabBar::tab:selected {{ background-color: {t.btn_hover}; color: {t.accent_light}; }}
             QLineEdit {{
                 background-color: {t.well_bg}; color: {t.text_primary};
-                border: 1px solid {t.card_border}; border-radius: 8px; padding: 6px 8px;
+                border: 1px solid {t.card_border}; border-radius: 3px; padding: 6px 8px;
                 font-family: 'JetBrains Mono', 'Consolas', monospace; font-size: 12px;
             }}
             QPushButton {{
                 background-color: {t.btn_bg}; color: {t.text_primary};
-                border: 1px solid {t.card_border}; border-radius: 9px; padding: 7px 14px; font-weight: 600;
+                border: 1px solid {t.card_border}; border-radius: 3px; padding: 7px 14px; font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
             QPushButton#primaryBtn {{
@@ -95,7 +95,7 @@ class CameraGuideDialog(QDialog):
 
         self.qr_lbl = QLabel()
         self.qr_lbl.setFixedSize(170, 170)
-        self.qr_lbl.setStyleSheet("background: #FFFFFF; border-radius: 10px; padding: 6px;")
+        self.qr_lbl.setStyleSheet("background: #FFFFFF; border-radius: 2px; padding: 6px;")
         self.qr_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.qr_lbl.setPixmap(make_qr_pixmap(url, 158))
         top_lay.addWidget(self.qr_lbl)
@@ -104,7 +104,7 @@ class CameraGuideDialog(QDialog):
         self.live_phone_preview.setFixedSize(180, 135)
         self.live_phone_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.live_phone_preview.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.card_border}; border-radius: 10px;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.card_border}; border-radius: 2px;"
             f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
         top_lay.addWidget(self.live_phone_preview)

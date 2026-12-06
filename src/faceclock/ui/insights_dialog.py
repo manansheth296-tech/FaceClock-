@@ -84,13 +84,10 @@ class WeeklyBarChart(QWidget):
 
             painter.setPen(Qt.PenStyle.NoPen)
             if mins > 0:
-                grad = QLinearGradient(0, y, 0, pad_t + plot_h)
-                grad.setColorAt(0.0, QColor(self._theme.accent_light))
-                grad.setColorAt(1.0, QColor(self._theme.accent_dark))
-                painter.setBrush(QBrush(grad))
+                painter.setBrush(QBrush(QColor(self._theme.accent_light)))
             else:
                 painter.setBrush(grid_color)
-            painter.drawRoundedRect(x, y, bar_w, max(3, bar_h), 4, 4)
+            painter.drawRect(x, y, bar_w, max(3, bar_h))
 
             painter.setPen(text_pen)
             day_label = stat.date_str[5:]
@@ -251,7 +248,7 @@ class InsightsView(QWidget):
     def _make_snapshot_card(self, snap: StudySnapshotRecord) -> QFrame:
         th = self._theme
         card = QFrame()
-        card.setStyleSheet(f"QFrame {{ background-color: {th.well_bg}; border: none; border-radius: 12px; }}")
+        card.setObjectName("glassWell")
         lay = QVBoxLayout(card)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(5)
@@ -328,16 +325,16 @@ class InsightsDialog(QDialog):
         self.resize(700, 560)
         self.setStyleSheet(
             f"""
-            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
-            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 12px; }}
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Bahnschrift', 'Segoe UI', sans-serif; }}
+            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 4px; }}
             QTabBar::tab {{
                 background-color: {t.well_bg}; color: {t.text_secondary};
-                padding: 8px 16px; border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 4px; font-weight: 600;
+                padding: 8px 14px; border-radius: 3px; margin-right: 4px; font-weight: 600;
             }}
             QTabBar::tab:selected {{ background-color: {t.accent_tint_bg}; color: {t.accent_light}; border: 1px solid {t.accent_tint_border}; }}
             QPushButton {{
                 background-color: {t.btn_bg}; color: {t.text_primary}; border: 1px solid {t.btn_border};
-                border-radius: 10px; padding: 7px 14px; font-weight: 600;
+                border-radius: 3px; padding: 7px 14px; font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
             """

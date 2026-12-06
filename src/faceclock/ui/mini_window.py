@@ -1,4 +1,4 @@
-"""Version 3 compact always-on-top floating Mini Clock HUD."""
+"""Compact flat cockpit floating Mini Clock HUD (no glassmorphism, no emoji)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _format_short_hm(seconds: float) -> str:
 
 
 class MiniClockWindow(QWidget):
-    """Draggable always-on-top floating study pill with pause reason & quick recovery."""
+    """Draggable always-on-top flat instrument strip with pause reason & quick recovery."""
 
     expand_requested = Signal()
     pause_resume_requested = Signal()
@@ -41,8 +41,7 @@ class MiniClockWindow(QWidget):
         if always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(320, 118)
+        self.setFixedSize(320, 114)
         self._drag_pos: QPoint | None = None
         self._theme = get_theme(theme_name)
 
@@ -54,14 +53,14 @@ class MiniClockWindow(QWidget):
         outer.addWidget(self.card)
 
         layout = QVBoxLayout(self.card)
-        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setContentsMargins(12, 9, 12, 9)
         layout.setSpacing(6)
 
         top_row = QHBoxLayout()
         top_row.setSpacing(6)
-        self.status_label = QLabel("● Idle")
-        self.today_pill = QLabel("Today 0h 00m")
-        self.expand_btn = QPushButton("↗ Studio")
+        self.status_label = QLabel("[STBY]")
+        self.today_pill = QLabel("TODAY 0h 00m")
+        self.expand_btn = QPushButton("STUDIO")
         self.expand_btn.setFixedHeight(22)
         self.expand_btn.clicked.connect(self.expand_requested.emit)
         top_row.addWidget(self.status_label)
@@ -80,20 +79,20 @@ class MiniClockWindow(QWidget):
         layout.addLayout(mid_row)
 
         bot_row = QHBoxLayout()
-        bot_row.setSpacing(5)
+        bot_row.setSpacing(4)
         self.pause_btn = QPushButton("Start")
         self.pause_btn.setObjectName("miniPrimaryBtn")
         self.pause_btn.clicked.connect(self.pause_resume_requested.emit)
         self.add_back_btn = QPushButton("+Time")
-        self.add_back_btn.setToolTip("Add false-pause time back")
+        self.add_back_btn.setToolTip("Recover false-pause time")
         self.add_back_btn.setVisible(False)
         self.add_back_btn.clicked.connect(self.add_time_back_requested.emit)
         self.allow_btn = QPushButton("Allow")
         self.allow_btn.setToolTip("Allow this window for this session")
         self.allow_btn.setVisible(False)
         self.allow_btn.clicked.connect(self.allow_session_requested.emit)
-        self.lap_btn = QPushButton("+ Check")
-        self.lap_btn.setToolTip("Mark a study checkpoint")
+        self.lap_btn = QPushButton("+Chk")
+        self.lap_btn.setToolTip("Mark checkpoint")
         self.lap_btn.clicked.connect(self.time_stop_requested.emit)
         self.end_btn = QPushButton("End")
         self.end_btn.clicked.connect(self.stop_requested.emit)
@@ -109,56 +108,52 @@ class MiniClockWindow(QWidget):
 
     def _apply_card_style(self, border_color: str) -> None:
         t = self._theme
-        disabled_fg = "rgba(148, 163, 184, 0.60)" if t.is_dark else "rgba(71, 85, 105, 0.60)"
+        disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
-                background: qlineargradient(
-                    x1:0, y1:0, x2:0, y2:1,
-                    stop:0 {t.card_top},
-                    stop:1 {t.card_bot}
-                );
+                background-color: {t.card_top};
                 border: 1px solid {border_color};
-                border-radius: 16px;
+                border-radius: 4px;
             }}
             QLabel {{
                 background: transparent;
                 border: none;
                 color: {t.text_primary};
-                font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
+                font-family: 'Bahnschrift', 'Segoe UI', sans-serif;
             }}
             QPushButton {{
                 background-color: {t.btn_bg};
                 color: {t.text_primary};
                 border: 1px solid {t.btn_border};
-                border-radius: 8px;
-                padding: 4px 9px;
+                border-radius: 3px;
+                padding: 3px 8px;
                 font-size: 11px;
                 font-weight: 600;
             }}
-            QPushButton:hover {{ background-color: {t.btn_hover}; }}
+            QPushButton:hover {{ background-color: {t.btn_hover}; border-color: {t.accent_border}; }}
             QPushButton:disabled {{
                 color: {disabled_fg};
-                background-color: {t.well_bg};
+                background-color: {t.win_bg};
                 border-color: {t.well_border};
             }}
             QPushButton#miniPrimaryBtn {{
-                background-color: {t.accent_tint_bg};
-                color: {t.accent_light};
-                border: 1px solid {t.accent_tint_border};
+                background-color: {t.accent_dark};
+                color: {t.accent_btn_text};
+                border: 1px solid {t.accent_dark};
                 font-weight: 700;
             }}
             QPushButton#miniPrimaryBtn:hover {{
-                background-color: {t.accent_dark};
-                color: {t.accent_btn_text};
+                background-color: {t.accent_hover_dark};
             }}
             """
         )
         self.time_label.setStyleSheet(
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 25px; font-weight: 700; color: {t.text_primary};"
+            f"font-size: 24px; font-weight: 700; color: {t.text_primary};"
         )
         self.today_pill.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
         )
 
@@ -199,23 +194,26 @@ class MiniClockWindow(QWidget):
 
     def update_snapshot(self, snap: UIStateSnapshot) -> None:
         self.time_label.setText(format_duration(snap.active_seconds))
-        self.today_pill.setText(f"Today {_format_short_hm(snap.today_total_seconds)}")
+        self.today_pill.setText(f"TODAY {_format_short_hm(snap.today_total_seconds)}")
 
         away_hint = snap.pause_reason or "Auto-paused"
         blk_hint = snap.blocked_reason or "Distraction"
         status_map = {
-            StudyState.IDLE: ("● Idle", self._theme.text_secondary, "Standby", self._theme.card_border),
-            StudyState.STUDYING: ("● Focused", "#34D399" if self._theme.is_dark else "#059669", "Active", "rgba(52, 211, 153, 0.55)"),
-            StudyState.PAUSED_AWAY: ("● Away", "#FBBF24" if self._theme.is_dark else "#D97706", away_hint, "rgba(251, 191, 36, 0.55)"),
-            StudyState.PAUSED_BLOCKED_APP: ("● Blocked", "#FDA4AF" if self._theme.is_dark else "#E11D48", blk_hint, "rgba(253, 164, 175, 0.65)"),
-            StudyState.PAUSED_MANUAL: ("● Paused", "#C4B5FD" if self._theme.is_dark else "#7C3AED", "Manual halt", "rgba(196, 181, 253, 0.55)"),
+            StudyState.IDLE: ("[STBY]", self._theme.text_secondary, "Standby", self._theme.card_border),
+            StudyState.STUDYING: ("[REC]", "#22C55E", "Focused", "#22C55E"),
+            StudyState.PAUSED_AWAY: ("[AWAY]", self._theme.accent_light, away_hint, self._theme.accent_light),
+            StudyState.PAUSED_BLOCKED_APP: ("[BLK]", "#EF4444", blk_hint, "#EF4444"),
+            StudyState.PAUSED_MANUAL: ("[HOLD]", self._theme.text_secondary, "Manual pause", self._theme.card_border),
         }
         text, color, hint, border_color = status_map[snap.state]
         self._apply_card_style(border_color)
         self.status_label.setText(text)
-        self.status_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {color};")
+        self.status_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 700; color: {color};"
+        )
         stops_cnt = len(snap.time_stops)
-        hint_txt = f"{hint} • {stops_cnt}" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
+        hint_txt = f"{hint} · #{stops_cnt}" if stops_cnt > 0 and snap.state != StudyState.IDLE else hint
         self.hint_label.setText(hint_txt)
         self.hint_label.setToolTip(snap.ai_status)
         self.hint_label.setStyleSheet(f"font-size: 10px; font-weight: 600; color: {color};")

@@ -1,15 +1,14 @@
-"""Version 3 Focus Studio main window rebuilt from scratch in pure PySide6."""
+"""Cockpit Instrument Focus Studio shell (asymmetric layout, Ctrl+K palette, zero gradients)."""
 
 from __future__ import annotations
 
 import ctypes
 from dataclasses import replace
 from datetime import datetime
-from pathlib import Path
 import sys
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QByteArray, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QImage, QPixmap, QShowEvent
+from PySide6.QtGui import QCloseEvent, QImage, QKeySequence, QPixmap, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -36,11 +35,12 @@ from faceclock.core.controller import StudyController, UIStateSnapshot, format_d
 from faceclock.core.state_machine import StudyState
 from faceclock.storage.database import StudySessionRecord
 from faceclock.ui.ambient_view import AmbientView
+from faceclock.ui.command_palette import CommandPaletteDialog, PaletteCommand
 from faceclock.ui.glass_theme import THEMES, UITheme, build_studio_qss, enable_windows_acrylic, get_theme
 from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
 from faceclock.ui.settings_dialog import SettingsView
-from faceclock.ui.widgets import FocusRingWidget, ToggleSwitch
+from faceclock.ui.widgets import AIPipelineStrip, CockpitClockWidget, ToggleSwitch
 
 
 class _GlobalHotkeyFilter(QAbstractNativeEventFilter):
@@ -66,42 +66,25 @@ class _GlobalHotkeyFilter(QAbstractNativeEventFilter):
         return False, 0
 
 
-def _make_stat_chip(title: str, theme: UITheme) -> tuple[QFrame, QLabel, QLabel]:
-    card = QFrame()
-    card.setObjectName("glassWell")
-    lay = QVBoxLayout(card)
-    lay.setContentsMargins(10, 8, 10, 8)
-    lay.setSpacing(2)
-    lbl = QLabel(title)
-    lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {theme.text_secondary};")
-    val = QLabel("00:00:00")
-    val.setStyleSheet(
-        "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-        f"font-size: 13px; font-weight: 700; color: {theme.text_primary};"
-    )
-    lay.addWidget(lbl)
-    lay.addWidget(val)
-    return card, lbl, val
-
-
 def _build_session_item_widget(rec: StudySessionRecord, theme: UITheme) -> QWidget:
     row = QWidget()
     row.setStyleSheet("background: transparent;")
     lay = QHBoxLayout(row)
-    lay.setContentsMargins(10, 7, 10, 7)
+    lay.setContentsMargins(10, 6, 10, 6)
     lay.setSpacing(10)
 
     try:
         dt = datetime.fromisoformat(rec.started_at)
-        date_str = dt.strftime("%b %d · %I:%M %p")
+        date_str = dt.strftime("%b %d · %H:%M")
     except ValueError:
         date_str = rec.started_at[:16].replace("T", " ")
 
-    subj_pill = QLabel(rec.subject)
+    subj_pill = QLabel(rec.subject.upper())
     subj_pill.setStyleSheet(
         f"background-color: {theme.accent_tint_bg}; color: {theme.accent_light};"
-        f"border: 1px solid {theme.accent_tint_border}; border-radius: 7px;"
-        "padding: 2px 8px; font-size: 10px; font-weight: 700;"
+        f"border: 1px solid {theme.accent_tint_border}; border-radius: 2px;"
+        "padding: 2px 6px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+        "font-size: 10px; font-weight: 700;"
     )
     date_lbl = QLabel(date_str)
     date_lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {theme.text_primary};")
@@ -111,8 +94,11 @@ def _build_session_item_widget(rec: StudySessionRecord, theme: UITheme) -> QWidg
         "font-family: 'JetBrains Mono', 'Consolas', monospace;"
         f"font-size: 12px; font-weight: 700; color: {theme.accent_light};"
     )
-    away_lbl = QLabel(f"away {format_duration(rec.paused_away_seconds)}")
-    away_lbl.setStyleSheet(f"font-size: 10px; color: {theme.text_secondary};")
+    away_lbl = QLabel(f"AWY {format_duration(rec.paused_away_seconds)}")
+    away_lbl.setStyleSheet(
+        "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+        f"font-size: 10px; color: {theme.text_secondary};"
+    )
 
     lay.addWidget(subj_pill)
     lay.addWidget(date_lbl)
@@ -123,7 +109,7 @@ def _build_session_item_widget(rec: StudySessionRecord, theme: UITheme) -> QWidg
 
 
 class MainWindow(QMainWindow):
-    """Version 3 Focus Studio main window with slim rail and 4 workspaces."""
+    """FaceClock Cockpit Instrument main window."""
 
     def __init__(self, controller: StudyController) -> None:
         super().__init__()
@@ -132,12 +118,10 @@ class MainWindow(QMainWindow):
         self._recent_records: list[StudySessionRecord] = []
         self._last_snapshot: UIStateSnapshot | None = None
         self._nav_buttons: list[QPushButton] = []
-        self._streak_reminded = False
 
-        self.setWindowTitle("FaceClock — Focus Studio V3")
-        self.resize(1120, 720)
+        self.setWindowTitle("FaceClock — Focus Instrument")
+        self.resize(1140, 720)
         self.setMinimumSize(940, 620)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self.mini_window = MiniClockWindow(
             always_on_top=True,
@@ -157,8 +141,8 @@ class MainWindow(QMainWindow):
         content_wrap = QWidget()
         content_wrap.setStyleSheet("background: transparent;")
         content_lay = QVBoxLayout(content_wrap)
-        content_lay.setContentsMargins(18, 16, 18, 16)
-        content_lay.setSpacing(12)
+        content_lay.setContentsMargins(16, 14, 16, 14)
+        content_lay.setSpacing(10)
 
         self.stack = QStackedWidget()
         self.ambient_mixer = AmbientMixer(self)
@@ -202,6 +186,7 @@ class MainWindow(QMainWindow):
 
         self._setup_tray()
         self._register_global_hotkeys()
+        self._register_local_shortcuts()
         self._apply_ui_theme(controller.config.theme)
         self._set_active_page(0)
         self._on_sessions_changed(self.controller.get_recent_sessions())
@@ -211,51 +196,69 @@ class MainWindow(QMainWindow):
         t = self._theme
         rail = QFrame()
         rail.setObjectName("navRail")
-        rail.setFixedWidth(196)
+        rail.setFixedWidth(190)
         lay = QVBoxLayout(rail)
-        lay.setContentsMargins(14, 18, 14, 16)
-        lay.setSpacing(6)
+        lay.setContentsMargins(12, 16, 12, 14)
+        lay.setSpacing(4)
 
         brand_row = QHBoxLayout()
-        brand_row.setSpacing(8)
-        self.brand_lbl = QLabel("FaceClock")
-        self.brand_lbl.setStyleSheet(f"font-size: 18px; font-weight: 800; color: {t.text_primary};")
-        self.ver_badge = QLabel("V3")
+        brand_row.setSpacing(6)
+        self.brand_lbl = QLabel("FACECLOCK")
+        self.brand_lbl.setStyleSheet(
+            f"font-size: 16px; font-weight: 800; letter-spacing: 1px; color: {t.text_primary};"
+        )
+        self.ver_badge = QLabel("INST-03")
         self.ver_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 6px;"
-            "padding: 1px 6px; font-size: 10px; font-weight: 800;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
+            "padding: 1px 5px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-size: 9px; font-weight: 700;"
         )
         brand_row.addWidget(self.brand_lbl)
         brand_row.addWidget(self.ver_badge)
         brand_row.addStretch()
         lay.addLayout(brand_row)
-        lay.addSpacing(12)
+        lay.addSpacing(10)
 
-        for idx, label in enumerate(("Focus Studio", "Ambient Mixer", "Insights & Audit", "Preferences")):
+        for idx, label in enumerate(
+            ("[1]  Studio", "[2]  Ambient", "[3]  Insights", "[4]  Preferences")
+        ):
             btn = QPushButton(label)
             btn.setObjectName("navBtn")
             btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
             self._nav_buttons.append(btn)
             lay.addWidget(btn)
 
+        lay.addSpacing(8)
+        self.cmd_btn = QPushButton("Command Palette  Ctrl+K")
+        self.cmd_btn.clicked.connect(self._open_command_palette)
+        lay.addWidget(self.cmd_btn)
+
         lay.addStretch()
 
         summary_well = QFrame()
         summary_well.setObjectName("glassWell")
         s_lay = QVBoxLayout(summary_well)
-        s_lay.setContentsMargins(10, 9, 10, 9)
-        s_lay.setSpacing(4)
-        self.rail_today_lbl = QLabel("Today: 00:00:00")
-        self.rail_today_lbl.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
-        self.rail_streak_lbl = QLabel("0d streak")
-        self.rail_streak_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        s_lay.setContentsMargins(10, 8, 10, 8)
+        s_lay.setSpacing(3)
+        self.rail_today_lbl = QLabel("TODAY  00:00:00")
+        self.rail_today_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
+        )
+        self.rail_streak_lbl = QLabel("STREAK 0d")
+        self.rail_streak_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+        )
         s_lay.addWidget(self.rail_today_lbl)
         s_lay.addWidget(self.rail_streak_lbl)
         lay.addWidget(summary_well)
 
-        theme_lbl = QLabel("Theme")
-        theme_lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {t.text_secondary};")
+        theme_lbl = QLabel("CHASSIS THEME")
+        theme_lbl.setStyleSheet(
+            f"font-size: 10px; font-weight: 700; letter-spacing: 0.6px; color: {t.text_secondary};"
+        )
         self.quick_theme_combo = QComboBox()
         for name in THEMES.keys():
             self.quick_theme_combo.addItem(name)
@@ -266,7 +269,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(theme_lbl)
         lay.addWidget(self.quick_theme_combo)
 
-        self.mini_btn = QPushButton("Pop-out Mini Clock")
+        self.mini_btn = QPushButton("Pop-out Mini  Ctrl+M")
         self.mini_btn.clicked.connect(self._switch_to_mini)
         lay.addWidget(self.mini_btn)
         return rail
@@ -277,36 +280,40 @@ class MainWindow(QMainWindow):
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(12)
+        root.setSpacing(10)
 
         # Top workspace bar
         top_bar = QHBoxLayout()
         top_bar.setSpacing(8)
-        self.studio_heading = QLabel("Focus Studio")
-        self.studio_heading.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {t.text_primary};")
+        self.studio_heading = QLabel("FOCUS STUDIO")
+        self.studio_heading.setStyleSheet(
+            f"font-size: 18px; font-weight: 800; letter-spacing: 0.6px; color: {t.text_primary};"
+        )
 
         self.subject_combo = QComboBox()
-        self.subject_combo.setMinimumWidth(130)
+        self.subject_combo.setMinimumWidth(120)
         for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(self.controller.config.active_subject)
         self.subject_combo.currentTextChanged.connect(self.controller.set_active_subject)
 
-        self.profile_badge = QLabel(f"Profile: {self.controller.config.active_profile}")
+        self.profile_badge = QLabel(f"PROFILE: {self.controller.config.active_profile.upper()}")
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 9px;"
-            f"padding: 4px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
         )
 
         self.pomo_badge = QLabel("FOCUS 50:00")
         self.pomo_badge.setVisible(False)
         self.pomo_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 9px;"
-            "padding: 4px 10px; font-size: 11px; font-weight: 700;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
+            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-size: 10px; font-weight: 700;"
         )
 
-        self.ollama_badge = QLabel("VLM: Off")
+        self.ollama_badge = QLabel("VLM: OFF")
         self.ollama_badge.setVisible(False)
 
         top_bar.addWidget(self.studio_heading)
@@ -317,63 +324,68 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.ollama_badge)
         root.addLayout(top_bar)
 
+        # Asymmetric 6 : 4 Cockpit Split
         split = QHBoxLayout()
-        split.setSpacing(14)
+        split.setSpacing(12)
 
-        # LEFT COLUMN: Hero Focus Ring + Actions + Recent Sessions
+        # LEFT COLUMN (60%): Instrument Readout + Pipeline Strip + Actions + Log
         left_col = QVBoxLayout()
-        left_col.setSpacing(12)
+        left_col.setSpacing(10)
 
         hero_card = QFrame()
         hero_card.setObjectName("stageSurface")
         hero_lay = QVBoxLayout(hero_card)
-        hero_lay.setContentsMargins(18, 16, 18, 16)
+        hero_lay.setContentsMargins(16, 14, 16, 14)
         hero_lay.setSpacing(10)
 
         status_row = QHBoxLayout()
-        self.status_badge = QLabel("●  IDLE — Ready to study")
-        self.goal_lbl = QLabel("Goal: 0%")
-        self.goal_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self.status_badge = QLabel("STBY  //  READY TO STUDY")
+        self.goal_lbl = QLabel("GOAL 0%")
+        self.goal_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+        )
         status_row.addWidget(self.status_badge)
         status_row.addStretch()
         status_row.addWidget(self.goal_lbl)
         hero_lay.addLayout(status_row)
 
-        self.focus_ring = FocusRingWidget(t)
-        hero_lay.addWidget(self.focus_ring, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.cockpit_clock = CockpitClockWidget(t)
+        hero_lay.addWidget(self.cockpit_clock)
 
-        # Stat chips row (Active / Away / Blocked)
-        chips_row = QHBoxLayout()
-        chips_row.setSpacing(8)
-        c1, self._act_lbl, self.active_val = _make_stat_chip("ACTIVE", t)
-        c2, self._awy_lbl, self.away_val = _make_stat_chip("AWAY", t)
-        c3, self._blk_lbl, self.blocked_val = _make_stat_chip("BLOCKED", t)
-        chips_row.addWidget(c1)
-        chips_row.addWidget(c2)
-        chips_row.addWidget(c3)
-        hero_lay.addLayout(chips_row)
+        # Inline telemetry strip (replaces 3 identical feature cards)
+        self.inline_telemetry = QLabel("ACT 00:00:00   |   AWY 00:00:00   |   BLK 00:00:00")
+        self.inline_telemetry.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+        )
+        hero_lay.addWidget(self.inline_telemetry)
+
+        # Live AI Pipeline Strip
+        self.pipeline_strip = AIPipelineStrip(t)
+        hero_lay.addWidget(self.pipeline_strip)
 
         # Primary Actions
         act_row = QHBoxLayout()
-        act_row.setSpacing(8)
+        act_row.setSpacing(6)
         self.start_btn = QPushButton("Start Study")
         self.start_btn.setObjectName("primaryBtn")
-        self.start_btn.setMinimumHeight(40)
+        self.start_btn.setMinimumHeight(36)
         self.start_btn.clicked.connect(self.controller.start_session)
 
         self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setMinimumHeight(40)
+        self.pause_btn.setMinimumHeight(36)
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
         self.lap_btn = QPushButton("+ Checkpoint")
-        self.lap_btn.setMinimumHeight(40)
+        self.lap_btn.setMinimumHeight(36)
         self.lap_btn.setEnabled(False)
         self.lap_btn.setToolTip("Mark a study checkpoint")
         self.lap_btn.clicked.connect(lambda: self.controller.record_time_stop())
 
         self.stop_btn = QPushButton("Stop && Save")
-        self.stop_btn.setMinimumHeight(40)
+        self.stop_btn.setMinimumHeight(36)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.controller.stop_and_save)
 
@@ -385,7 +397,7 @@ class MainWindow(QMainWindow):
 
         # 1-Click Recovery row
         rec_row = QHBoxLayout()
-        rec_row.setSpacing(8)
+        rec_row.setSpacing(6)
         self.add_back_btn = QPushButton("Add Time Back")
         self.add_back_btn.setObjectName("recoveryBtn")
         self.add_back_btn.setVisible(False)
@@ -402,21 +414,29 @@ class MainWindow(QMainWindow):
 
         self.stops_label = QLabel("")
         self.stops_label.setVisible(False)
-        self.stops_label.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
+        self.stops_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+        )
         hero_lay.addWidget(self.stops_label)
         left_col.addWidget(hero_card)
 
-        # Recent Sessions Card
+        # Session Log Card
         hist_card = QFrame()
         hist_card.setObjectName("stageSurface")
         hist_lay = QVBoxLayout(hist_card)
-        hist_lay.setContentsMargins(16, 12, 16, 12)
-        hist_lay.setSpacing(8)
+        hist_lay.setContentsMargins(14, 10, 14, 10)
+        hist_lay.setSpacing(6)
         hist_hdr = QHBoxLayout()
-        self.hist_title = QLabel("Recent Sessions")
-        self.hist_title.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {t.text_primary};")
+        self.hist_title = QLabel("SESSION LOG")
+        self.hist_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+        )
         self.session_count_lbl = QLabel("0 recorded")
-        self.session_count_lbl.setStyleSheet(f"font-size: 11px; color: {t.text_secondary};")
+        self.session_count_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; color: {t.text_secondary};"
+        )
         hist_hdr.addWidget(self.hist_title)
         hist_hdr.addStretch()
         hist_hdr.addWidget(self.session_count_lbl)
@@ -428,21 +448,23 @@ class MainWindow(QMainWindow):
         hist_lay.addWidget(self.sessions_list, stretch=1)
         left_col.addWidget(hist_card, stretch=1)
 
-        split.addLayout(left_col, stretch=5)
+        split.addLayout(left_col, stretch=6)
 
-        # RIGHT COLUMN: Camera Viewfinder Card
+        # RIGHT COLUMN (40%): Optical Viewfinder Card
         self.preview_card = QFrame()
         self.preview_card.setObjectName("stageSurface")
         prev_lay = QVBoxLayout(self.preview_card)
-        prev_lay.setContentsMargins(16, 14, 16, 14)
-        prev_lay.setSpacing(10)
+        prev_lay.setContentsMargins(14, 12, 14, 12)
+        prev_lay.setSpacing(8)
 
         prev_hdr = QHBoxLayout()
         prev_hdr.setSpacing(8)
-        self.prev_title = QLabel("Live AI Viewfinder")
-        self.prev_title.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {t.text_primary};")
-        self.guide_btn = QPushButton("Phone / Dual Cam Guide")
-        self.guide_btn.setFixedHeight(26)
+        self.prev_title = QLabel("OPTICAL VIEWFINDER")
+        self.prev_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+        )
+        self.guide_btn = QPushButton("Phone / Dual Guide")
+        self.guide_btn.setFixedHeight(24)
         self.guide_btn.clicked.connect(self._open_camera_guide)
         self.preview_chk = ToggleSwitch("Preview", accent_hex=t.accent_light, is_dark=t.is_dark)
         self.preview_chk.setChecked(self.controller.config.show_camera_preview)
@@ -454,22 +476,24 @@ class MainWindow(QMainWindow):
         prev_lay.addLayout(prev_hdr)
 
         prev_split = QHBoxLayout()
-        prev_split.setSpacing(10)
-        self.preview_label = QLabel("Camera 1 preview will appear here when started")
+        prev_split.setSpacing(8)
+        self.preview_label = QLabel("CAM 1  //  STANDBY\nPress Start Study to initialize optical sensor")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(320)
         self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 14px;"
-            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
-        self.secondary_preview_label = QLabel("Camera 2 (Dual Cam)")
+        self.secondary_preview_label = QLabel("CAM 2  //  DUAL")
         self.secondary_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.secondary_preview_label.setMinimumHeight(320)
         self.secondary_preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.secondary_preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 14px;"
-            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
         self.secondary_preview_label.setVisible(self.controller.config.enable_dual_camera)
         prev_split.addWidget(self.preview_label, stretch=1)
@@ -477,16 +501,22 @@ class MainWindow(QMainWindow):
         prev_lay.addLayout(prev_split, stretch=1)
 
         prev_foot = QHBoxLayout()
-        self.ai_label = QLabel("Camera idle")
-        self.ai_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
-        self.priv_note_lbl = QLabel("Processed locally · Zero cloud")
-        self.priv_note_lbl.setStyleSheet(f"font-size: 10px; color: {t.text_secondary};")
+        self.ai_label = QLabel("Sensor idle")
+        self.ai_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+        )
+        self.priv_note_lbl = QLabel("LOCAL ONLY // ZERO CLOUD")
+        self.priv_note_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; color: {t.text_secondary};"
+        )
         prev_foot.addWidget(self.ai_label)
         prev_foot.addStretch()
         prev_foot.addWidget(self.priv_note_lbl)
         prev_lay.addLayout(prev_foot)
 
-        split.addWidget(self.preview_card, stretch=5)
+        split.addWidget(self.preview_card, stretch=4)
         root.addLayout(split, stretch=1)
         return page
 
@@ -503,6 +533,37 @@ class MainWindow(QMainWindow):
         if index == 2:
             self.insights_view.refresh()
 
+    def _register_local_shortcuts(self) -> None:
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self._open_command_palette)
+        QShortcut(QKeySequence("Ctrl+M"), self, activated=self._toggle_mini_main)
+        QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self._set_active_page(0))
+        QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self._set_active_page(1))
+        QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self._set_active_page(2))
+        QShortcut(QKeySequence("Ctrl+4"), self, activated=lambda: self._set_active_page(3))
+
+    def _open_command_palette(self) -> None:
+        cmds = [
+            PaletteCommand(
+                "Start Study" if self.controller.machine.state == StudyState.IDLE else "Pause / Resume Study",
+                "Ctrl+Alt+P",
+                self.controller.toggle_pause,
+            ),
+            PaletteCommand("Mark Checkpoint (+ Checkpoint)", "Session", lambda: self.controller.record_time_stop()),
+            PaletteCommand("Add Time Back (Recover False Pause)", "Recovery", lambda: self.controller.add_time_back()),
+            PaletteCommand("Allow Blocked Window for Session", "Recovery", lambda: self.controller.allow_for_this_session()),
+            PaletteCommand("Stop & Save Session", "Session", self.controller.stop_and_save),
+            PaletteCommand("Toggle Mini Clock HUD", "Ctrl+M", self._toggle_mini_main),
+            PaletteCommand("Go to Focus Studio", "Ctrl+1", lambda: self._set_active_page(0)),
+            PaletteCommand("Go to Ambient Mixer", "Ctrl+2", lambda: self._set_active_page(1)),
+            PaletteCommand("Go to Insights & Audit", "Ctrl+3", lambda: self._set_active_page(2)),
+            PaletteCommand("Go to Preferences", "Ctrl+4", lambda: self._set_active_page(3)),
+            PaletteCommand("Open Guided Desk Calibration", "Dialog", self._open_calibration_wizard),
+            PaletteCommand("Open Phone / Dual Cam Guide", "Dialog", self._open_camera_guide),
+            PaletteCommand("Toggle Camera Preview", "View", lambda: self.preview_chk.toggle()),
+        ]
+        dlg = CommandPaletteDialog(cmds, self._theme, self)
+        dlg.exec()
+
     def _on_quick_theme_changed(self, theme_name: str) -> None:
         if theme_name == self.controller.config.theme:
             return
@@ -516,7 +577,7 @@ class MainWindow(QMainWindow):
         self.secondary_preview_label.setVisible(
             new_cfg.enable_dual_camera and self.preview_chk.isChecked()
         )
-        self.profile_badge.setText(f"Profile: {new_cfg.active_profile}")
+        self.profile_badge.setText(f"PROFILE: {new_cfg.active_profile.upper()}")
         self._apply_ui_theme(new_cfg.theme)
         self.quick_theme_combo.blockSignals(True)
         self.quick_theme_combo.setCurrentText(new_cfg.theme)
@@ -531,41 +592,73 @@ class MainWindow(QMainWindow):
         self.ambient_view.apply_theme(theme_name)
         self.insights_view.apply_theme(theme_name)
         self.settings_view.apply_theme(theme_name)
-        self.focus_ring.set_theme(t)
+        self.cockpit_clock.set_theme(t)
+        self.pipeline_strip.set_theme(t)
+        self.start_btn.setStyleSheet(
+            f"background-color: {t.accent_dark}; color: {t.accent_btn_text};"
+            f"border: 1px solid {t.accent_dark}; border-radius: 3px; font-weight: 700;"
+        )
         self.preview_chk.set_theme_colors(t.accent_light, t.is_dark)
-        self.brand_lbl.setStyleSheet(f"font-size: 18px; font-weight: 800; color: {t.text_primary};")
+        self.brand_lbl.setStyleSheet(
+            f"font-size: 16px; font-weight: 800; letter-spacing: 1px; color: {t.text_primary};"
+        )
         self.ver_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 6px;"
-            "padding: 1px 6px; font-size: 10px; font-weight: 800;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
+            "padding: 1px 5px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-size: 9px; font-weight: 700;"
         )
-        self.studio_heading.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {t.text_primary};")
+        self.studio_heading.setStyleSheet(
+            f"font-size: 18px; font-weight: 800; letter-spacing: 0.6px; color: {t.text_primary};"
+        )
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 9px;"
-            f"padding: 4px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
         )
-        self.prev_title.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {t.text_primary};")
-        self.hist_title.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {t.text_primary};")
-        self.goal_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
-        self.session_count_lbl.setStyleSheet(f"font-size: 11px; color: {t.text_secondary};")
-        for lbl in (self._act_lbl, self._awy_lbl, self._blk_lbl):
-            lbl.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {t.text_secondary};")
-        for val in (self.active_val, self.away_val, self.blocked_val):
-            val.setStyleSheet(
-                "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-                f"font-size: 13px; font-weight: 700; color: {t.text_primary};"
-            )
-        self.rail_today_lbl.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
-        self.rail_streak_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary};")
-        self.ai_label.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {t.accent_light};")
-        self.priv_note_lbl.setStyleSheet(f"font-size: 10px; color: {t.text_secondary};")
+        self.prev_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+        )
+        self.hist_title.setStyleSheet(
+            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+        )
+        self.goal_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+        )
+        self.session_count_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; color: {t.text_secondary};"
+        )
+        self.inline_telemetry.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+        )
+        self.rail_today_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
+        )
+        self.rail_streak_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+        )
+        self.ai_label.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+        )
+        self.priv_note_lbl.setStyleSheet(
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; color: {t.text_secondary};"
+        )
         self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 14px;"
-            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
         self.secondary_preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 14px;"
-            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
         if self._recent_records:
             self._on_sessions_changed(self._recent_records)
@@ -607,8 +700,8 @@ class MainWindow(QMainWindow):
         try:
             user32 = ctypes.windll.user32  # type: ignore[attr-defined]
             hwnd = int(self.winId())
-            user32.RegisterHotKey(hwnd, 1, 0x0003, 0x50)  # Ctrl+Alt+P
-            user32.RegisterHotKey(hwnd, 2, 0x0003, 0x53)  # Ctrl+Alt+S
+            user32.RegisterHotKey(hwnd, 1, 0x0003, 0x50)
+            user32.RegisterHotKey(hwnd, 2, 0x0003, 0x53)
         except Exception:
             pass
 
@@ -649,7 +742,7 @@ class MainWindow(QMainWindow):
         )
         self.controller.set_show_preview(checked)
         if not checked:
-            self.preview_label.setText("Camera preview hidden")
+            self.preview_label.setText("PREVIEW OFF")
 
     def _switch_to_mini(self) -> None:
         self.hide()
@@ -667,7 +760,7 @@ class MainWindow(QMainWindow):
             )
             self.preview_label.setPixmap(QPixmap.fromImage(q_image))
         elif not self.preview_chk.isChecked():
-            self.preview_label.setText("Camera preview hidden")
+            self.preview_label.setText("PREVIEW OFF")
 
     def _on_secondary_preview_frame(self, q_image: object) -> None:
         if isinstance(q_image, QImage) and self.preview_chk.isChecked():
@@ -680,7 +773,7 @@ class MainWindow(QMainWindow):
         self.sessions_list.clear()
         self.session_count_lbl.setText(f"{len(records)} recorded")
         if not records:
-            self.sessions_list.addItem("No saved sessions yet. Click Start Study!")
+            self.sessions_list.addItem("No sessions logged yet. Press Start Study to begin.")
             return
         for rec in records:
             item = QListWidgetItem()
@@ -691,37 +784,54 @@ class MainWindow(QMainWindow):
 
     def _on_snapshot(self, snap: UIStateSnapshot) -> None:
         self._last_snapshot = snap
-        self.active_val.setText(format_duration(snap.active_seconds))
-        self.away_val.setText(format_duration(snap.away_seconds))
-        self.blocked_val.setText(format_duration(snap.blocked_seconds))
+        self.inline_telemetry.setText(
+            f"ACT {format_duration(snap.active_seconds)}   |   "
+            f"AWY {format_duration(snap.away_seconds)}   |   "
+            f"BLK {format_duration(snap.blocked_seconds)}"
+        )
 
-        self.rail_today_lbl.setText(f"Today: {format_duration(snap.today_total_seconds)}")
-        self.rail_streak_lbl.setText(f"{snap.streak_days}d streak")
+        self.rail_today_lbl.setText(f"TODAY  {format_duration(snap.today_total_seconds)}")
+        self.rail_streak_lbl.setText(f"STREAK {snap.streak_days}d")
         self.ai_label.setText(snap.ai_status)
 
+        # Update AI Pipeline transparency strip + explicit loading/error states
+        src_mode = self.controller.config.camera_source_mode.upper()
+        cap_txt = "DUAL" if self.controller.config.enable_dual_camera else src_mode
+        if "Connecting" in snap.ai_status or "Starting" in snap.ai_status:
+            self.pipeline_strip.update_pipeline("CONNECTING...", "WARMING UP", "STBY", False)
+            if self.preview_label.pixmap().isNull():
+                self.preview_label.setText("LOADING OPTICAL SENSOR...\nInitializing camera stream")
+        elif "unavailable" in snap.ai_status.lower() or "error" in snap.ai_status.lower():
+            self.pipeline_strip.update_pipeline("FAULT", "HALTED", "ERROR", False)
+            if self.preview_label.pixmap().isNull():
+                self.preview_label.setText(
+                    f"SENSOR ERROR: {snap.ai_status}\nClick Phone / Dual Guide or check Preferences"
+                )
+        else:
+            vis_mode = "POSE+FACE" if self.controller.config.enable_pose_fallback else self.controller.config.detection_mode.upper()
+            out_code = "STUDYING" if snap.state == StudyState.STUDYING else snap.state.name
+            self.pipeline_strip.update_pipeline(cap_txt, vis_mode, out_code, snap.state == StudyState.STUDYING)
+
         cam_prefix = (
-            "Camera on · "
+            "CAM ON // "
             if (snap.state != StudyState.IDLE or self.controller.config.auto_start_when_seated)
             else ""
         )
         if self.controller.config.enable_study_snapshots:
-            if self.controller.config.pause_only_snapshots:
-                self.priv_note_lbl.setText(f"{cam_prefix}Pause-only audit · Processed locally · Zero cloud")
-            else:
-                interval_s = int(self.controller.config.snapshot_interval_seconds)
-                self.priv_note_lbl.setText(f"{cam_prefix}Local audit ({interval_s}s) · Zero cloud")
+            mode_txt = "PAUSE AUDIT" if self.controller.config.pause_only_snapshots else f"AUDIT {int(self.controller.config.snapshot_interval_seconds)}S"
+            self.priv_note_lbl.setText(f"{cam_prefix}{mode_txt} // ZERO CLOUD")
         else:
-            self.priv_note_lbl.setText(f"{cam_prefix}Processed locally · Zero cloud")
+            self.priv_note_lbl.setText(f"{cam_prefix}LOCAL ONLY // ZERO CLOUD")
 
         if snap.daily_goal_seconds > 0:
             pct = min(1.0, snap.today_total_seconds / snap.daily_goal_seconds)
             done_m = int(snap.today_total_seconds // 60)
             goal_m = int(snap.daily_goal_seconds // 60)
-            self.goal_lbl.setText(f"Goal: {int(pct * 100)}% ({done_m}/{goal_m}m)")
+            self.goal_lbl.setText(f"GOAL {int(pct * 100)}% ({done_m}/{goal_m}m)")
             ring_sub = f"{snap.subject} · {int(pct * 100)}% goal"
         else:
             pct = 0.0
-            self.goal_lbl.setText("Daily Goal: Off")
+            self.goal_lbl.setText("GOAL OFF")
             ring_sub = snap.subject
 
         if snap.pomodoro_enabled and snap.state != StudyState.IDLE:
@@ -733,29 +843,33 @@ class MainWindow(QMainWindow):
 
         away_reason = snap.pause_reason or "Away"
         badge_styles = {
-            StudyState.IDLE: ("●  IDLE — Ready to study", self._theme.well_bg, self._theme.text_secondary, self._theme.accent_light),
-            StudyState.STUDYING: ("●  STUDYING — Focused", "rgba(16,185,129,0.18)", "#34D399" if self._theme.is_dark else "#059669", "#10B981"),
-            StudyState.PAUSED_AWAY: (f"●  PAUSED — {away_reason}", "rgba(245,158,11,0.18)", "#FBBF24" if self._theme.is_dark else "#D97706", "#F59E0B"),
+            StudyState.IDLE: ("STBY  //  READY", self._theme.well_bg, self._theme.text_secondary, self._theme.accent_light, "STBY"),
+            StudyState.STUDYING: ("REC  //  FOCUSED", "rgba(34,197,94,0.14)", "#22C55E", "#22C55E", "REC"),
+            StudyState.PAUSED_AWAY: (f"PAUSED  //  {away_reason.upper()}", self._theme.accent_tint_bg, self._theme.accent_light, self._theme.accent_light, "AWAY"),
             StudyState.PAUSED_BLOCKED_APP: (
-                f"●  PAUSED — {snap.blocked_reason or 'Blocked'}",
-                "rgba(244,63,94,0.20)",
-                "#FDA4AF" if self._theme.is_dark else "#E11D48",
-                "#F43F5E",
+                f"BLOCKED  //  {(snap.blocked_reason or 'DISTRACTION').upper()}",
+                "rgba(239,68,68,0.16)",
+                "#EF4444",
+                "#EF4444",
+                "BLK",
             ),
-            StudyState.PAUSED_MANUAL: ("●  PAUSED — Manual", "rgba(139,92,246,0.20)", "#C4B5FD" if self._theme.is_dark else "#7C3AED", "#8B5CF6"),
+            StudyState.PAUSED_MANUAL: ("HOLD  //  MANUAL PAUSE", self._theme.well_bg, self._theme.text_secondary, self._theme.text_secondary, "HOLD"),
         }
-        text, bg, fg, ring_hex = badge_styles[snap.state]
+        text, bg, fg, accent_hex, code = badge_styles[snap.state]
         self.status_badge.setText(text)
         self.status_badge.setToolTip(snap.ai_status)
         self.status_badge.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border: 1px solid {fg};"
-            "border-radius: 12px; padding: 4px 12px; font-weight: 700; font-size: 11px;"
+            "border-radius: 2px; padding: 3px 9px;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-weight: 700; font-size: 10px;"
         )
-        self.focus_ring.set_state_display(
+        self.cockpit_clock.set_state_display(
             format_duration(snap.active_seconds),
             ring_sub,
             pct,
-            ring_hex,
+            accent_hex,
+            state_code=code,
         )
 
         is_idle = snap.state == StudyState.IDLE
@@ -769,11 +883,11 @@ class MainWindow(QMainWindow):
 
         if snap.time_stops:
             recent = snap.time_stops[-3:]
-            summary = "  •  ".join(
+            summary = "  |  ".join(
                 f"{s.label} {format_duration(s.elapsed_seconds)} (+{format_duration(s.split_seconds)})"
                 for s in recent
             )
-            self.stops_label.setText(f"Checkpoints ({len(snap.time_stops)}):  {summary}")
+            self.stops_label.setText(f"CHECKPOINTS ({len(snap.time_stops)}):  {summary}")
             self.stops_label.setVisible(True)
         else:
             self.stops_label.setVisible(False)
@@ -812,7 +926,7 @@ class MainWindow(QMainWindow):
                 pass
 
     def _on_ollama_status(self, status: str) -> None:
-        self.ollama_badge.setText(f"VLM: {status}")
+        self.ollama_badge.setText(f"VLM: {status.upper()}")
         self.ollama_badge.setVisible(status != "Off")
 
     def changeEvent(self, event: object) -> None:

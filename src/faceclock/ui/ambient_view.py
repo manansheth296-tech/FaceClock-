@@ -94,8 +94,8 @@ class SoundTile(QFrame):
         # Title + Play button
         top = QHBoxLayout()
         top.setSpacing(6)
-        self.dot = QLabel("●")
-        self.dot.setFixedWidth(12)
+        self.dot = QLabel("[--]")
+        self.dot.setFixedWidth(34)
         self.title_lbl = QLabel(track.title)
         self.toggle_btn = QPushButton("Play")
         self.toggle_btn.setFixedHeight(26)
@@ -142,22 +142,14 @@ class SoundTile(QFrame):
         border = self.track.accent if playing else t.card_border
         bg = t.card_top if playing else t.card_bot
 
-        if playing:
-            glow = QColor(self.track.accent)
-            glow.setAlpha(110 if t.is_dark else 85)
-            self._shadow.setColor(glow)
-            self._shadow.setBlurRadius(34)
-            self._shadow.setOffset(0, 11)
-        else:
-            self._shadow.setColor(QColor(0, 0, 0, 105 if t.is_dark else 36))
-            self._shadow.setBlurRadius(24)
-            self._shadow.setOffset(0, 8)
-
+        self._shadow.setEnabled(False)
         self.setStyleSheet(
-            f"SoundTile {{ background-color: {bg}; border: 1px solid {border}; border-radius: 16px; }}"
+            f"SoundTile {{ background-color: {bg}; border: 1px solid {border}; border-radius: 4px; }}"
         )
+        self.dot.setText("[ON]" if playing else "[--]")
         self.dot.setStyleSheet(
-            f"font-size: 11px; color: {self.track.accent if playing else t.text_secondary}; background: transparent;"
+            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-size: 10px; font-weight: 700; color: {self.track.accent if playing else t.text_secondary}; background: transparent;"
         )
         self.title_lbl.setStyleSheet(
             f"font-size: 13px; font-weight: 700; color: {t.text_primary}; background: transparent;"

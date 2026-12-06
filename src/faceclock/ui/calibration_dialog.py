@@ -82,21 +82,21 @@ class CalibrationDialog(QDialog):
         t = self._theme
         self.setStyleSheet(
             f"""
-            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
-            QFrame#calibCard {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 14px; }}
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Bahnschrift', 'Segoe UI', sans-serif; }}
+            QFrame#calibCard {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 4px; }}
             QPushButton {{
                 background-color: {t.btn_bg}; color: {t.text_primary};
-                border: 1px solid {t.card_border}; border-radius: 10px;
-                padding: 8px 14px; font-weight: 600;
+                border: 1px solid {t.card_border}; border-radius: 3px;
+                padding: 7px 14px; font-weight: 600;
             }}
             QPushButton:hover {{ background-color: {t.btn_hover}; }}
             QPushButton#primaryBtn {{
                 background-color: {t.accent_dark}; color: {t.accent_btn_text}; border: none; font-weight: 700;
             }}
             QProgressBar {{
-                background-color: {t.well_bg}; border: none; border-radius: 6px; height: 10px; text-align: center;
+                background-color: {t.well_bg}; border: none; border-radius: 2px; height: 8px; text-align: center;
             }}
-            QProgressBar::chunk {{ background-color: {t.accent_dark}; border-radius: 6px; }}
+            QProgressBar::chunk {{ background-color: {t.accent_dark}; border-radius: 1px; }}
             """
         )
 

@@ -210,8 +210,8 @@ class SettingsView(QWidget):
         for sw in self._toggles:
             sw.set_theme_colors(t.accent_light, t.is_dark)
         self.calib_label.setStyleSheet(
-            f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
-            "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"background-color: {t.btn_bg}; border: 1px solid {t.well_border}; border-radius: 3px;"
+            "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
         )
 
@@ -245,8 +245,8 @@ class SettingsView(QWidget):
         self.calib_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.calib_label.setMinimumWidth(120)
         self.calib_label.setStyleSheet(
-            f"background-color: {t.btn_bg}; border: none; border-radius: 10px;"
-            "padding: 8px 12px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"background-color: {t.btn_bg}; border: 1px solid {t.well_border}; border-radius: 3px;"
+            "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.accent_light};"
         )
         self.calibrate_btn = QPushButton("Guided Calibration...")
@@ -549,7 +549,7 @@ class SettingsView(QWidget):
         root.addWidget(priv_card)
 
         # Group 5: Collapsible Advanced section
-        self.adv_toggle_btn = QPushButton("▸ Advanced (Preview FPS & Optional Local VLM)")
+        self.adv_toggle_btn = QPushButton("[+] Advanced (Preview FPS & Optional Local VLM)")
         self.adv_toggle_btn.setCheckable(True)
         self.adv_toggle_btn.setChecked(False)
         self.adv_toggle_btn.clicked.connect(self._toggle_advanced)
@@ -589,9 +589,9 @@ class SettingsView(QWidget):
     def _toggle_advanced(self, checked: bool) -> None:
         self.adv_card.setVisible(checked)
         self.adv_toggle_btn.setText(
-            "▾ Advanced (Preview FPS & Optional Local VLM)"
+            "[-] Advanced (Preview FPS & Optional Local VLM)"
             if checked
-            else "▸ Advanced (Preview FPS & Optional Local VLM)"
+            else "[+] Advanced (Preview FPS & Optional Local VLM)"
         )
 
     def _build_blocking_tab(self, config: AppConfig) -> QWidget:
@@ -976,14 +976,14 @@ class SettingsDialog(QDialog):
         self.resize(580, 650)
         self.setStyleSheet(
             f"""
-            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Segoe UI', sans-serif; }}
-            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 12px; }}
+            QDialog {{ background-color: {t.win_bg}; color: {t.text_primary}; font-family: 'Bahnschrift', 'Segoe UI', sans-serif; }}
+            QTabWidget::pane {{ background-color: {t.card_top}; border: 1px solid {t.card_border}; border-radius: 4px; }}
             QTabBar::tab {{
-                background-color: {t.btn_bg}; color: {t.text_secondary}; padding: 8px 16px;
-                border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 4px; font-weight: 600;
+                background-color: {t.btn_bg}; color: {t.text_secondary}; padding: 8px 14px;
+                border-radius: 3px; margin-right: 4px; font-weight: 600;
             }}
             QTabBar::tab:selected {{ background-color: {t.btn_hover}; color: {t.accent_light}; }}
-            QFrame#glassWell {{ background-color: {t.well_bg}; border: none; border-radius: 10px; }}
+            QFrame#glassWell {{ background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px; }}
             QLabel {{ color: {t.text_primary}; background: transparent; }}
             QCheckBox {{ color: {t.text_primary}; font-size: 12px; font-weight: 600; background: transparent; }}
             QCheckBox::indicator {{
