@@ -185,6 +185,7 @@ class MainWindow(QMainWindow):
         self.settings_view = SettingsView(self.controller.config, embedded=True)
         self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
         self.settings_view.calibration_requested.connect(self._open_calibration_wizard)
+        self.settings_view.guide_requested.connect(self._open_camera_guide)
 
         self.stack.addWidget(self.studio_page)
         self.stack.addWidget(self.ambient_view)
@@ -203,6 +204,7 @@ class MainWindow(QMainWindow):
 
         self.controller.snapshot_changed.connect(self._on_snapshot)
         self.controller.preview_frame_ready.connect(self._on_preview_frame)
+        self.controller.secondary_preview_frame_ready.connect(self._on_secondary_preview_frame)
         self.controller.sessions_changed.connect(self._on_sessions_changed)
         self.controller.calibration_updated.connect(self.settings_view.update_calibration)
         self.controller.pomodoro_alert.connect(self._show_tray_alert)
@@ -506,15 +508,21 @@ class MainWindow(QMainWindow):
         self.prev_title = QLabel("Live AI Camera")
         self.prev_title.setFixedHeight(22)
         self.prev_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {t.text_secondary};")
+        self.guide_btn = QPushButton("Phone / Dual Cam Guide")
+        self.guide_btn.setFixedHeight(24)
+        self.guide_btn.clicked.connect(self._open_camera_guide)
         self.preview_chk = QCheckBox("Show Preview")
         self.preview_chk.setChecked(self.controller.config.show_camera_preview)
         self.preview_chk.toggled.connect(self._on_preview_toggled)
         prev_hdr.addWidget(self.prev_title)
         prev_hdr.addStretch()
+        prev_hdr.addWidget(self.guide_btn)
         prev_hdr.addWidget(self.preview_chk)
         prev_lay.addLayout(prev_hdr)
 
-        self.preview_label = QLabel("Camera preview will appear here when started")
+        prev_split = QHBoxLayout()
+        prev_split.setSpacing(8)
+        self.preview_label = QLabel("Camera 1 preview will appear here when started")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(280)
         self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -522,7 +530,18 @@ class MainWindow(QMainWindow):
             f"background-color: {t.well_bg}; border: none; border-radius: 14px;"
             f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
         )
-        prev_lay.addWidget(self.preview_label, stretch=1)
+        self.secondary_preview_label = QLabel("Camera 2 (Dual Cam)")
+        self.secondary_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.secondary_preview_label.setMinimumHeight(280)
+        self.secondary_preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.secondary_preview_label.setStyleSheet(
+            f"background-color: {t.well_bg}; border: none; border-radius: 14px;"
+            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
+        )
+        self.secondary_preview_label.setVisible(self.controller.config.enable_dual_camera)
+        prev_split.addWidget(self.preview_label, stretch=1)
+        prev_split.addWidget(self.secondary_preview_label, stretch=1)
+        prev_lay.addLayout(prev_split, stretch=1)
 
         prev_foot = QHBoxLayout()
         self.ai_label = QLabel("Camera idle")
@@ -562,11 +581,13 @@ class MainWindow(QMainWindow):
 
     def _on_embedded_settings_saved(self, new_cfg: AppConfig) -> None:
         self.controller.apply_config(new_cfg)
+        self.secondary_preview_label.setVisible(
+            new_cfg.enable_dual_camera and self.preview_chk.isChecked()
+        )
         self._apply_ui_theme(new_cfg.theme)
         self.quick_theme_combo.blockSignals(True)
         self.quick_theme_combo.setCurrentText(new_cfg.theme)
         self.quick_theme_combo.blockSignals(False)
-        self._set_active_page(0)
 
     def _apply_ui_theme(self, theme_name: str) -> None:
         t = get_theme(theme_name)
@@ -738,6 +759,9 @@ class MainWindow(QMainWindow):
 
     def _on_preview_toggled(self, checked: bool) -> None:
         self.preview_label.setVisible(checked)
+        self.secondary_preview_label.setVisible(
+            checked and self.controller.config.enable_dual_camera
+        )
         self.controller.set_show_preview(checked)
         if not checked:
             self.preview_label.setText("Camera preview hidden")
@@ -759,6 +783,12 @@ class MainWindow(QMainWindow):
             self.preview_label.setPixmap(QPixmap.fromImage(q_image))
         elif not self.preview_chk.isChecked():
             self.preview_label.setText("Camera preview hidden")
+
+    def _on_secondary_preview_frame(self, q_image: object) -> None:
+        if isinstance(q_image, QImage) and self.preview_chk.isChecked():
+            self.secondary_preview_label.setPixmap(QPixmap.fromImage(q_image))
+        elif not self.controller.config.enable_dual_camera:
+            self.secondary_preview_label.setVisible(False)
 
     def _on_sessions_changed(self, records: list[StudySessionRecord]) -> None:
         self._recent_records = records
@@ -857,6 +887,14 @@ class MainWindow(QMainWindow):
 
         self._on_ollama_status(snap.ollama_status)
         self.mini_window.update_snapshot(snap)
+
+    def _open_camera_guide(self) -> None:
+        from faceclock.ui.camera_guide_dialog import CameraGuideDialog
+
+        dlg = CameraGuideDialog(self.controller, self)
+        dlg.config_updated.connect(self._on_embedded_settings_saved)
+        dlg.config_updated.connect(self.settings_view.set_config)
+        dlg.exec()
 
     def _open_calibration_wizard(self) -> None:
         from faceclock.ui.calibration_dialog import CalibrationDialog, apply_calibration_to_config

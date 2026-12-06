@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from PySide6.QtGui import QImage
 
 from faceclock.config import AppConfig
+from faceclock.core.phone_cam_server import PhoneCamServer
 from faceclock.core.state_machine import StudyState, StudyStateMachine
 from faceclock.detectors.app_blocker import find_blocked_reason
 from faceclock.detectors.phone_detector import DEFAULT_YOLO_PATH, PhoneDetector
@@ -116,6 +117,26 @@ def effective_eye_alarm_seconds(base_seconds: float, pitch: float | None) -> flo
     return base_seconds
 
 
+def fuse_dual_camera_presence(
+    primary_studying: bool,
+    primary_reason: str,
+    secondary_studying: bool | None,
+    secondary_reason: str = "",
+) -> tuple[bool, str]:
+    """Fuse Primary + Secondary camera signals: OR-fusion for presence, pause on phone."""
+    if secondary_studying is None:
+        return primary_studying, primary_reason
+    if "Phone detected" in primary_reason:
+        return False, primary_reason
+    if "Phone detected" in secondary_reason:
+        return False, f"Cam 2: {secondary_reason}"
+    if primary_studying:
+        return True, primary_reason
+    if secondary_studying:
+        return True, f"Cam 2: {secondary_reason}"
+    return False, f"{primary_reason} | Cam 2: {secondary_reason}"
+
+
 def prescale_for_preview(frame_bgr: np.ndarray, target_size: tuple[int, int]) -> QImage:
     """Resize BGR frame to fit target_size off the GUI thread and return a detached QImage."""
     h, w = frame_bgr.shape[:2]
@@ -142,9 +163,18 @@ class PresenceWorker(QThread):
     eyes_closed_updated = Signal(bool)
     frame_captured = Signal(object)
 
-    def __init__(self, config: AppConfig, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        parent: QObject | None = None,
+        *,
+        role: str = "primary",
+        phone_cam_server: PhoneCamServer | None = None,
+    ) -> None:
         super().__init__(parent)
         self._config = config
+        self._role = role
+        self._phone_cam_server = phone_cam_server
         self._running = True
         self._show_preview = config.show_camera_preview
         self._preview_target_size: tuple[int, int] = (480, 320)
@@ -234,10 +264,24 @@ class PresenceWorker(QThread):
             if self._config.enable_pose_fallback:
                 pose_detector = PoseFallbackDetector(model_path=DEFAULT_POSE_MODEL_PATH)
 
-            primary_idx: int | str = self._config.camera_index
+            if self._role == "secondary":
+                src_mode = self._config.secondary_camera_source
+                usb_idx = self._config.secondary_camera_index
+                ip_url = self._config.secondary_ip_camera_url
+                allow_backup = False
+            else:
+                src_mode = self._config.camera_source_mode
+                usb_idx = self._config.camera_index
+                ip_url = self._config.ip_camera_url
+                allow_backup = True
+
+            primary_idx: int | str = usb_idx
             primary_label = f"Camera {primary_idx}"
-            if self._config.camera_source_mode == "ip_stream":
-                ok_url, norm_url = validate_ip_camera_url(self._config.ip_camera_url)
+            use_phone_cam = src_mode == "phone_cam" and self._phone_cam_server is not None
+            if use_phone_cam:
+                primary_label = "Phone Cam"
+            elif src_mode == "ip_stream":
+                ok_url, norm_url = validate_ip_camera_url(ip_url)
                 if ok_url:
                     primary_idx = norm_url
                     primary_label = "Phone IP Cam"
@@ -245,19 +289,37 @@ class PresenceWorker(QThread):
             timeout_s = max(1.0, self._config.camera_connect_timeout_seconds)
 
             self.presence_updated.emit(False, f"Connecting {primary_label}...", None)
-            cap, first_frame = self._connect_with_timeout(primary_idx, timeout_s)
             using_backup = False
+            first_frame: np.ndarray | None = None
+            if use_phone_cam and self._phone_cam_server is not None:
+                deadline = time.monotonic() + timeout_s
+                while self._running and time.monotonic() < deadline:
+                    frm = self._phone_cam_server.get_latest_frame()
+                    if self._is_valid_frame(frm is not None, frm):
+                        first_frame = frm
+                        break
+                    time.sleep(0.15)
+                if first_frame is None and allow_backup:
+                    self.presence_updated.emit(
+                        False,
+                        f"{primary_label} waiting — switching to backup {backup_idx}...",
+                        None,
+                    )
+                    cap, first_frame = self._connect_with_timeout(backup_idx, timeout_s)
+                    using_backup = cap is not None
+                    use_phone_cam = False
+            else:
+                cap, first_frame = self._connect_with_timeout(primary_idx, timeout_s)
+                if cap is None and allow_backup and backup_idx != primary_idx:
+                    self.presence_updated.emit(
+                        False,
+                        f"{primary_label} timed out — switching to backup {backup_idx}...",
+                        None,
+                    )
+                    cap, first_frame = self._connect_with_timeout(backup_idx, timeout_s)
+                    using_backup = cap is not None
 
-            if cap is None and backup_idx != primary_idx:
-                self.presence_updated.emit(
-                    False,
-                    f"{primary_label} timed out — switching to backup {backup_idx}...",
-                    None,
-                )
-                cap, first_frame = self._connect_with_timeout(backup_idx, timeout_s)
-                using_backup = cap is not None
-
-            if cap is None:
+            if cap is None and not use_phone_cam:
                 self.presence_updated.emit(False, "Camera unavailable", None)
                 return
 
@@ -300,15 +362,20 @@ class PresenceWorker(QThread):
                 if pending_frame is not None:
                     ok, frame = True, pending_frame
                     pending_frame = None
+                elif use_phone_cam and self._phone_cam_server is not None:
+                    frame = self._phone_cam_server.get_latest_frame()
+                    ok = frame is not None
                 else:
-                    ok, frame = cap.read()
+                    ok, frame = cap.read() if cap is not None else (False, None)
 
                 if not self._is_valid_frame(ok, frame):
                     now_t = time.monotonic()
                     if failed_since is None:
                         failed_since = now_t
                     if (
-                        not using_backup
+                        allow_backup
+                        and not using_backup
+                        and not use_phone_cam
                         and backup_idx != primary_idx
                         and now_t - failed_since >= timeout_s
                     ):
@@ -318,7 +385,11 @@ class PresenceWorker(QThread):
                             return
                         continue
 
-                    self.presence_updated.emit(False, "Camera reconnecting...", None)
+                    self.presence_updated.emit(
+                        False,
+                        "Waiting for Phone Cam stream..." if use_phone_cam else "Camera reconnecting...",
+                        None,
+                    )
                     time.sleep(0.15)
                     continue
 
@@ -493,9 +564,18 @@ class AppBlockerWorker(QThread):
 
     blocker_updated = Signal(object)
 
-    def __init__(self, config: AppConfig, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        parent: QObject | None = None,
+        *,
+        role: str = "primary",
+        phone_cam_server: PhoneCamServer | None = None,
+    ) -> None:
         super().__init__(parent)
         self._config = config
+        self._role = role
+        self._phone_cam_server = phone_cam_server
         self._running = True
         self._lock = threading.Lock()
         self._session_allowed: set[str] = set()
@@ -528,6 +608,7 @@ class StudyController(QObject):
 
     snapshot_changed = Signal(object)
     preview_frame_ready = Signal(object)
+    secondary_preview_frame_ready = Signal(object)
     sessions_changed = Signal(list)
     snapshots_changed = Signal(list)
     calibration_updated = Signal(object, object, object)
@@ -595,7 +676,13 @@ class StudyController(QObject):
         self._target_stop_triggered: bool = False
 
         self._presence_worker: PresenceWorker | None = None
+        self._secondary_worker: PresenceWorker | None = None
         self._blocker_worker: AppBlockerWorker | None = None
+        self.phone_cam_server = PhoneCamServer(port=self.config.phone_cam_port)
+        self._primary_studying: bool = True
+        self._primary_reason: str = "Camera idle"
+        self._secondary_studying: bool | None = None
+        self._secondary_reason: str = ""
         self._ollama_proc: subprocess.Popen[bytes] | None = None
         self._ollama_status: str = (
             "Starting..." if self.config.enable_vlm_check else "Off"
@@ -785,12 +872,21 @@ class StudyController(QObject):
         self.config.save(self.config_path)
         if self._presence_worker is not None:
             self._presence_worker.set_show_preview(enabled)
+        if self._secondary_worker is not None:
+            self._secondary_worker.set_show_preview(enabled)
         if not enabled:
             self.preview_frame_ready.emit(None)
+            self.secondary_preview_frame_ready.emit(None)
 
     def set_preview_size(self, width: int, height: int) -> None:
         if self._presence_worker is not None:
             self._presence_worker.set_preview_size(width, height)
+        if self._secondary_worker is not None:
+            self._secondary_worker.set_preview_size(width, height)
+
+    def ensure_phone_cam_server(self) -> str:
+        """Start the embedded PhoneCamServer if not running and return its LAN URL."""
+        return self.phone_cam_server.start()
 
     def apply_config(self, new_config: AppConfig) -> None:
         """Save updated config and apply thresholds/workers."""
@@ -833,6 +929,7 @@ class StudyController(QObject):
             except OSError:
                 pass
             self._ollama_proc = None
+        self.phone_cam_server.stop()
         self.db.close()
 
     def _ensure_ollama_async(self) -> None:
@@ -880,14 +977,39 @@ class StudyController(QObject):
         self._last_ear = float(ear) if isinstance(ear, (int, float)) else None
         self.calibration_updated.emit(yaw, pitch, ear)
 
+    def _needs_phone_cam_server(self) -> bool:
+        return self.config.camera_source_mode == "phone_cam" or (
+            self.config.enable_dual_camera
+            and self.config.secondary_camera_source == "phone_cam"
+        )
+
     def _start_standby_presence(self) -> None:
+        if self._needs_phone_cam_server():
+            self.phone_cam_server.start()
         if self._presence_worker is None:
-            self._presence_worker = PresenceWorker(self.config, self)
+            self._presence_worker = PresenceWorker(
+                self.config,
+                self,
+                role="primary",
+                phone_cam_server=self.phone_cam_server,
+            )
             self._presence_worker.presence_updated.connect(self._on_presence_updated)
             self._presence_worker.preview_ready.connect(self.preview_frame_ready)
             self._presence_worker.calibration_updated.connect(self._on_calibration)
             self._presence_worker.eyes_closed_updated.connect(self._on_eyes_closed_updated)
             self._presence_worker.start()
+        if self.config.enable_dual_camera and self._secondary_worker is None:
+            self._secondary_studying = False
+            self._secondary_reason = "Starting..."
+            self._secondary_worker = PresenceWorker(
+                self.config,
+                self,
+                role="secondary",
+                phone_cam_server=self.phone_cam_server,
+            )
+            self._secondary_worker.presence_updated.connect(self._on_secondary_presence_updated)
+            self._secondary_worker.preview_ready.connect(self.secondary_preview_frame_ready)
+            self._secondary_worker.start()
 
     def _ensure_workers_running(self) -> None:
         self._start_standby_presence()
@@ -901,20 +1023,41 @@ class StudyController(QObject):
         if self._presence_worker is not None:
             self._presence_worker.stop_worker()
             self._presence_worker = None
+        if self._secondary_worker is not None:
+            self._secondary_worker.stop_worker()
+            self._secondary_worker = None
+        self._secondary_studying = None
+        self._secondary_reason = ""
         if self._blocker_worker is not None:
             self._blocker_worker.stop_worker()
             self._blocker_worker = None
 
+    def _on_secondary_presence_updated(self, is_studying: bool, reason: str, _img: object) -> None:
+        self._secondary_studying = is_studying
+        self._secondary_reason = reason
+        self._is_studying, self._ai_status = fuse_dual_camera_presence(
+            self._primary_studying,
+            self._primary_reason,
+            self._secondary_studying,
+            self._secondary_reason,
+        )
+
     def _on_presence_updated(self, is_studying: bool, reason: str, q_image: object) -> None:
-        self._is_studying = is_studying
-        self._ai_status = reason
+        self._primary_studying = is_studying
+        self._primary_reason = reason
+        self._is_studying, self._ai_status = fuse_dual_camera_presence(
+            self._primary_studying,
+            self._primary_reason,
+            self._secondary_studying if self.config.enable_dual_camera else None,
+            self._secondary_reason,
+        )
         if q_image is not None:
             self.preview_frame_ready.emit(q_image)
 
         # Hands-free auto-start when seated
         if self.machine.state == StudyState.IDLE and self.config.auto_start_when_seated:
             now = time.monotonic()
-            if is_studying:
+            if self._is_studying:
                 if self._seated_since is None:
                     self._seated_since = now
                 elif now - self._seated_since >= self.config.auto_start_confirm_seconds:

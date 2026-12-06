@@ -40,6 +40,7 @@ class SettingsView(QWidget):
 
     config_saved = Signal(object)
     calibration_requested = Signal()
+    guide_requested = Signal()
 
     def __init__(self, config: AppConfig, embedded: bool = True, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -123,6 +124,8 @@ class SettingsView(QWidget):
             self.source_mode_combo,
             self.camera_combo,
             self.backup_camera_combo,
+            self.sec_source_combo,
+            self.sec_camera_combo,
             self.theme_combo,
             self.profile_combo,
         ):
@@ -131,6 +134,7 @@ class SettingsView(QWidget):
         for chk in (
             self.low_power_chk,
             self.pose_fallback_chk,
+            self.dual_cam_chk,
             self.auto_start_chk,
             self.phone_chk,
             self.eye_alarm_chk,
@@ -160,6 +164,7 @@ class SettingsView(QWidget):
             spin.valueChanged.connect(self._emit_save)
 
         self.ip_url_edit.textChanged.connect(self._schedule_text_save)
+        self.sec_ip_edit.textChanged.connect(self._schedule_text_save)
         self.vlm_model_edit.textChanged.connect(self._schedule_text_save)
         self.proc_edit.textChanged.connect(self._schedule_text_save)
         self.kw_edit.textChanged.connect(self._schedule_text_save)
@@ -228,13 +233,17 @@ class SettingsView(QWidget):
         src_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
         self.source_mode_combo = QComboBox()
         self.source_mode_combo.addItem("USB / Built-in Webcam", "usb")
+        self.source_mode_combo.addItem("FaceClock Phone Cam (Built-in QR)", "phone_cam")
         self.source_mode_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
         self.source_mode_combo.setCurrentIndex(
             max(0, self.source_mode_combo.findData(config.camera_source_mode))
         )
         self.source_mode_combo.currentIndexChanged.connect(self._sync_ip_cam_visibility)
+        guide_btn = QPushButton("Setup Guide & QR...")
+        guide_btn.clicked.connect(self.guide_requested.emit)
         src_row.addWidget(src_lbl)
         src_row.addWidget(self.source_mode_combo, stretch=1)
+        src_row.addWidget(guide_btn)
         cam_lay.addLayout(src_row)
 
         self.ip_cam_panel = QWidget()
@@ -301,6 +310,42 @@ class SettingsView(QWidget):
         )
         self.pose_fallback_chk.setChecked(config.enable_pose_fallback)
         cam_lay.addWidget(self.pose_fallback_chk)
+
+        self.dual_cam_chk = QCheckBox(
+            "Dual Camera Mode (run 2 cameras side-by-side with OR presence fusion)"
+        )
+        self.dual_cam_chk.setChecked(config.enable_dual_camera)
+        self.dual_cam_chk.toggled.connect(self._sync_dual_cam_visibility)
+        cam_lay.addWidget(self.dual_cam_chk)
+
+        self.dual_panel = QWidget()
+        dual_lay = QVBoxLayout(self.dual_panel)
+        dual_lay.setContentsMargins(0, 2, 0, 2)
+        dual_lay.setSpacing(6)
+        sec_row = QHBoxLayout()
+        sec_lbl = QLabel("Camera 2 Source:")
+        sec_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        self.sec_source_combo = QComboBox()
+        self.sec_source_combo.addItem("FaceClock Phone Cam (Built-in QR)", "phone_cam")
+        self.sec_source_combo.addItem("USB / Built-in Webcam", "usb")
+        self.sec_source_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
+        self.sec_source_combo.setCurrentIndex(
+            max(0, self.sec_source_combo.findData(config.secondary_camera_source))
+        )
+        self.sec_source_combo.currentIndexChanged.connect(self._sync_dual_cam_visibility)
+        self.sec_camera_combo = QComboBox()
+        sec_row.addWidget(sec_lbl)
+        sec_row.addWidget(self.sec_source_combo, stretch=1)
+        sec_row.addWidget(self.sec_camera_combo, stretch=1)
+        dual_lay.addLayout(sec_row)
+
+        self.sec_ip_edit = QLineEdit(config.secondary_ip_camera_url)
+        self.sec_ip_edit.setPlaceholderText("Camera 2 IP/RTSP URL (if using IP stream)")
+        dual_lay.addWidget(self.sec_ip_edit)
+        cam_lay.addWidget(self.dual_panel)
+        self._populate_secondary_cameras(config.secondary_camera_index)
+        self._sync_dual_cam_visibility()
+
         root.addWidget(cam_card)
 
         # Group 2: Timers & Alarms
@@ -553,6 +598,29 @@ class SettingsView(QWidget):
         is_ip = str(self.source_mode_combo.currentData()) == "ip_stream"
         self.ip_cam_panel.setVisible(is_ip)
 
+    def _sync_dual_cam_visibility(self) -> None:
+        enabled = self.dual_cam_chk.isChecked()
+        self.dual_panel.setVisible(enabled)
+        if enabled:
+            sec_mode = str(self.sec_source_combo.currentData())
+            self.sec_camera_combo.setVisible(sec_mode == "usb")
+            self.sec_ip_edit.setVisible(sec_mode == "ip_stream")
+
+    def _populate_secondary_cameras(self, target_idx: int = 0) -> None:
+        devices = QMediaDevices.videoInputs()
+        items = (
+            [(idx, f"{idx}: {dev.description()}") for idx, dev in enumerate(devices)]
+            if devices
+            else [(idx, f"{idx}: Camera {idx}") for idx in range(4)]
+        )
+        self.sec_camera_combo.blockSignals(True)
+        self.sec_camera_combo.clear()
+        for idx, label in items:
+            self.sec_camera_combo.addItem(label, idx)
+        pos = self.sec_camera_combo.findData(target_idx)
+        self.sec_camera_combo.setCurrentIndex(pos if pos >= 0 else 0)
+        self.sec_camera_combo.blockSignals(False)
+
     def _test_ip_stream(self) -> None:
         from faceclock.core.controller import is_valid_camera_frame, validate_ip_camera_url
         import cv2
@@ -637,6 +705,10 @@ class SettingsView(QWidget):
         self._populate_cameras(primary_index=1, backup_index=0)
         self.low_power_chk.setChecked(True)
         self.pose_fallback_chk.setChecked(True)
+        self.dual_cam_chk.setChecked(False)
+        self.sec_source_combo.setCurrentIndex(0)
+        self.sec_ip_edit.setText("")
+        self._sync_dual_cam_visibility()
         self.away_spin.setValue(8.0)
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
@@ -693,6 +765,10 @@ class SettingsView(QWidget):
             backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
             enable_adaptive_low_power=self.low_power_chk.isChecked(),
             enable_pose_fallback=self.pose_fallback_chk.isChecked(),
+            enable_dual_camera=self.dual_cam_chk.isChecked(),
+            secondary_camera_source=str(self.sec_source_combo.currentData()),
+            secondary_camera_index=int(self.sec_camera_combo.currentData() or 0),
+            secondary_ip_camera_url=self.sec_ip_edit.text().strip(),
             preview_fps=self.preview_fps_spin.value(),
             away_grace_seconds=self.away_spin.value(),
             return_confirm_seconds=self.return_spin.value(),

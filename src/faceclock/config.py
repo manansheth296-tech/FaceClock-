@@ -75,10 +75,15 @@ class AppConfig:
 
     # AI presence & attention settings
     detection_mode: str = "landmarker"  # "landmarker" or "presence_only"
-    camera_source_mode: str = "usb"  # "usb" or "ip_stream"
+    camera_source_mode: str = "usb"  # "usb", "ip_stream", or "phone_cam"
     ip_camera_url: str = ""
     camera_index: int = 1
     backup_camera_index: int = 0
+    enable_dual_camera: bool = False
+    secondary_camera_source: str = "phone_cam"  # "usb", "ip_stream", or "phone_cam"
+    secondary_camera_index: int = 0
+    secondary_ip_camera_url: str = ""
+    phone_cam_port: int = 8765
     camera_connect_timeout_seconds: float = 5.0
     poll_interval_seconds: float = 0.1
     preview_fps: int = 28

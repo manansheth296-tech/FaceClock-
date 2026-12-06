@@ -403,3 +403,47 @@ def test_pose_fallback_detector_and_landmarks() -> None:
 
     hidden_lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.1) for _ in range(13)]
     assert evaluate_pose_landmarks(hidden_lms).person_seated is False
+
+
+def test_dual_camera_fusion() -> None:
+    from faceclock.core.controller import fuse_dual_camera_presence
+
+    # Single cam mode
+    assert fuse_dual_camera_presence(False, "No face", None, "") == (False, "No face")
+    # Dual cam OR-fusion keeps studying when Cam 2 sees desk/person
+    ok, reason = fuse_dual_camera_presence(False, "No face", True, "Seated at desk (Pose)")
+    assert ok is True
+    assert "Cam 2" in reason
+    # Phone detected on either camera pauses
+    ok_phone, phone_reason = fuse_dual_camera_presence(True, "OK", False, "Phone detected (82%)")
+    assert ok_phone is False
+    assert "Phone detected" in phone_reason
+
+
+def test_phone_cam_server_receives_jpeg_frame(tmp_path: Path) -> None:
+    import http.client
+    import ssl
+    import cv2
+
+    from faceclock.core.phone_cam_server import PhoneCamServer
+
+    srv = PhoneCamServer(port=0, cert_dir=tmp_path / "certs")
+    srv.start()
+    try:
+        img = np.full((120, 160, 3), 120, dtype=np.uint8)
+        ok_enc, jpg = cv2.imencode(".jpg", img)
+        assert ok_enc
+
+        ctx = ssl._create_unverified_context()
+        conn = http.client.HTTPSConnection("127.0.0.1", srv.port, context=ctx, timeout=5)
+        conn.request("POST", "/frame", body=jpg.tobytes())
+        resp = conn.getresponse()
+        assert resp.status == 200
+        conn.close()
+
+        received = srv.get_latest_frame()
+        assert received is not None
+        assert received.shape == (120, 160, 3)
+        assert srv.is_connected() is True
+    finally:
+        srv.stop()
