@@ -75,6 +75,21 @@ class UIStateSnapshot:
     target_stop_minutes: int = 0
 
 
+def validate_ip_camera_url(url: str) -> tuple[bool, str]:
+    """Validate an MJPEG/HTTP or RTSP phone camera stream URL."""
+    from urllib.parse import urlparse
+
+    cleaned = url.strip()
+    if not cleaned:
+        return False, "Enter a phone camera stream URL (e.g. http://192.168.1.42:8080/video)"
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() not in ("http", "https", "rtsp", "rtsps"):
+        return False, "URL must start with http://, https://, rtsp://, or rtsps://"
+    if not parsed.netloc:
+        return False, "URL is missing a host/IP address"
+    return True, cleaned
+
+
 def is_valid_camera_frame(ok: bool, frame: np.ndarray | None) -> bool:
     """Return False for failed reads, solid-black frames, or washed-out virtual-cam placeholders."""
     if not ok or frame is None or frame.size == 0:
@@ -154,9 +169,18 @@ class PresenceWorker(QThread):
         self._running = False
         self.wait(2500)
 
-    def _open_camera(self, index: int) -> cv2.VideoCapture | None:
+    def _open_camera(self, source: int | str) -> cv2.VideoCapture | None:
+        if isinstance(source, str):
+            for backend in (cv2.CAP_FFMPEG, cv2.CAP_ANY):
+                cap = cv2.VideoCapture(source, backend)
+                if cap.isOpened():
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    return cap
+                cap.release()
+            return None
+
         for backend in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
-            cap = cv2.VideoCapture(index, backend)
+            cap = cv2.VideoCapture(source, backend)
             if cap.isOpened():
                 cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
                 cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
@@ -171,13 +195,13 @@ class PresenceWorker(QThread):
         return is_valid_camera_frame(ok, frame)
 
     def _connect_with_timeout(
-        self, index: int, timeout_seconds: float
+        self, source: int | str, timeout_seconds: float
     ) -> tuple[cv2.VideoCapture | None, np.ndarray | None]:
         deadline = time.monotonic() + max(1.0, timeout_seconds)
         cap: cv2.VideoCapture | None = None
         while self._running and time.monotonic() < deadline:
             if cap is None:
-                cap = self._open_camera(index)
+                cap = self._open_camera(source)
             if cap is not None:
                 ok, frame = cap.read()
                 if self._is_valid_frame(ok, frame):
@@ -206,18 +230,24 @@ class PresenceWorker(QThread):
                     conf_threshold=self._config.phone_confidence_threshold,
                 )
 
-            primary_idx = self._config.camera_index
+            primary_idx: int | str = self._config.camera_index
+            primary_label = f"Camera {primary_idx}"
+            if self._config.camera_source_mode == "ip_stream":
+                ok_url, norm_url = validate_ip_camera_url(self._config.ip_camera_url)
+                if ok_url:
+                    primary_idx = norm_url
+                    primary_label = "Phone IP Cam"
             backup_idx = self._config.backup_camera_index
             timeout_s = max(1.0, self._config.camera_connect_timeout_seconds)
 
-            self.presence_updated.emit(False, f"Connecting camera {primary_idx}...", None)
+            self.presence_updated.emit(False, f"Connecting {primary_label}...", None)
             cap, first_frame = self._connect_with_timeout(primary_idx, timeout_s)
             using_backup = False
 
             if cap is None and backup_idx != primary_idx:
                 self.presence_updated.emit(
                     False,
-                    f"Camera {primary_idx} timed out — switching to backup {backup_idx}...",
+                    f"{primary_label} timed out — switching to backup {backup_idx}...",
                     None,
                 )
                 cap, first_frame = self._connect_with_timeout(backup_idx, timeout_s)

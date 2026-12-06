@@ -120,6 +120,7 @@ class SettingsView(QWidget):
     def _wire_auto_save(self) -> None:
         for combo in (
             self.mode_combo,
+            self.source_mode_combo,
             self.camera_combo,
             self.backup_camera_combo,
             self.theme_combo,
@@ -157,6 +158,7 @@ class SettingsView(QWidget):
         ):
             spin.valueChanged.connect(self._emit_save)
 
+        self.ip_url_edit.textChanged.connect(self._schedule_text_save)
         self.vlm_model_edit.textChanged.connect(self._schedule_text_save)
         self.proc_edit.textChanged.connect(self._schedule_text_save)
         self.kw_edit.textChanged.connect(self._schedule_text_save)
@@ -218,6 +220,49 @@ class SettingsView(QWidget):
         calib_row.addWidget(self.calib_label, stretch=1)
         calib_row.addWidget(self.calibrate_btn)
         cam_lay.addLayout(calib_row)
+
+        src_row = QHBoxLayout()
+        src_row.setSpacing(8)
+        src_lbl = QLabel("Camera Source:")
+        src_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
+        self.source_mode_combo = QComboBox()
+        self.source_mode_combo.addItem("USB / Built-in Webcam", "usb")
+        self.source_mode_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
+        self.source_mode_combo.setCurrentIndex(
+            max(0, self.source_mode_combo.findData(config.camera_source_mode))
+        )
+        self.source_mode_combo.currentIndexChanged.connect(self._sync_ip_cam_visibility)
+        src_row.addWidget(src_lbl)
+        src_row.addWidget(self.source_mode_combo, stretch=1)
+        cam_lay.addLayout(src_row)
+
+        self.ip_cam_panel = QWidget()
+        ip_lay = QVBoxLayout(self.ip_cam_panel)
+        ip_lay.setContentsMargins(0, 2, 0, 2)
+        ip_lay.setSpacing(6)
+
+        ip_row = QHBoxLayout()
+        ip_row.setSpacing(8)
+        self.ip_url_edit = QLineEdit(config.ip_camera_url)
+        self.ip_url_edit.setPlaceholderText("http://192.168.1.42:8080/video  or  rtsp://...")
+        self.test_ip_btn = QPushButton("Test Stream")
+        self.test_ip_btn.clicked.connect(self._test_ip_stream)
+        ip_row.addWidget(self.ip_url_edit, stretch=1)
+        ip_row.addWidget(self.test_ip_btn)
+        ip_lay.addLayout(ip_row)
+
+        self.ip_status_lbl = QLabel(
+            "Local Wi-Fi only (LAN): FaceClock connects directly to your phone's IP Webcam / "
+            "DroidCam MJPEG or RTSP stream — video stays in local memory and never leaves your network."
+        )
+        self.ip_status_lbl.setWordWrap(True)
+        self.ip_status_lbl.setStyleSheet(
+            f"font-size: 11px; color: {t.text_secondary}; background: transparent;"
+        )
+        self._muted_labels.append(self.ip_status_lbl)
+        ip_lay.addWidget(self.ip_status_lbl)
+        cam_lay.addWidget(self.ip_cam_panel)
+        self._sync_ip_cam_visibility()
 
         cam_row = QHBoxLayout()
         cam_row.setSpacing(8)
@@ -497,6 +542,35 @@ class SettingsView(QWidget):
             f"Live Calibration: Yaw {yaw:+.1f}°  |  Pitch {pitch:+.1f}°  |  Eye {ear_txt}"
         )
 
+    def _sync_ip_cam_visibility(self) -> None:
+        is_ip = str(self.source_mode_combo.currentData()) == "ip_stream"
+        self.ip_cam_panel.setVisible(is_ip)
+
+    def _test_ip_stream(self) -> None:
+        from faceclock.core.controller import is_valid_camera_frame, validate_ip_camera_url
+        import cv2
+
+        ok_url, msg_or_url = validate_ip_camera_url(self.ip_url_edit.text())
+        if not ok_url:
+            self.ip_status_lbl.setText(f"Invalid URL: {msg_or_url}")
+            return
+        self.ip_status_lbl.setText("Connecting to phone stream...")
+        cap = cv2.VideoCapture(msg_or_url, cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(msg_or_url)
+        try:
+            ok, frame = cap.read() if cap.isOpened() else (False, None)
+            if is_valid_camera_frame(ok, frame) and frame is not None:
+                h, w = frame.shape[:2]
+                self.ip_status_lbl.setText(f"Connected over LAN ({w}x{h}) — ready to use.")
+            else:
+                self.ip_status_lbl.setText(
+                    "Could not read a valid frame. Check IP/port and ensure both devices are on the same Wi-Fi."
+                )
+        finally:
+            cap.release()
+
     def _refresh_cameras(self) -> None:
         self._populate_cameras(
             primary_index=int(self.camera_combo.currentData() or 0),
@@ -550,6 +624,9 @@ class SettingsView(QWidget):
     def _reset_defaults(self) -> None:
         self._loading = True
         self.mode_combo.setCurrentIndex(0)
+        self.source_mode_combo.setCurrentIndex(0)
+        self.ip_url_edit.setText("")
+        self._sync_ip_cam_visibility()
         self._populate_cameras(primary_index=1, backup_index=0)
         self.low_power_chk.setChecked(True)
         self.away_spin.setValue(8.0)
@@ -602,6 +679,8 @@ class SettingsView(QWidget):
         return replace(
             self._base_config,
             detection_mode=str(self.mode_combo.currentData()),
+            camera_source_mode=str(self.source_mode_combo.currentData()),
+            ip_camera_url=self.ip_url_edit.text().strip(),
             camera_index=int(self.camera_combo.currentData() or 0),
             backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
             enable_adaptive_low_power=self.low_power_chk.isChecked(),

@@ -363,3 +363,19 @@ def test_calibration_thresholds_computation() -> None:
     assert max_yaw == 48.0
     assert min_pitch == -40.0
     assert abs(min_ear - 0.108) < 0.002
+
+
+def test_validate_ip_camera_url() -> None:
+    from faceclock.core.controller import validate_ip_camera_url
+
+    ok, norm = validate_ip_camera_url("  http://192.168.1.42:8080/video  ")
+    assert ok is True
+    assert norm == "http://192.168.1.42:8080/video"
+
+    ok_rtsp, norm_rtsp = validate_ip_camera_url("rtsp://192.168.1.10:554/stream")
+    assert ok_rtsp is True
+    assert norm_rtsp == "rtsp://192.168.1.10:554/stream"
+
+    assert validate_ip_camera_url("")[0] is False
+    assert validate_ip_camera_url("file:///C:/video.mp4")[0] is False
+    assert validate_ip_camera_url("http://")[0] is False
