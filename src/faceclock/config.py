@@ -100,9 +100,10 @@ class AppConfig:
     enable_eye_wakeup_alarm: bool = True
     eye_closed_alarm_seconds: float = 20.0
 
-    # Dedicated fast YOLO phone detector
+    # Dedicated fast YOLO phone detector & Pose desk-presence fallback
     enable_phone_detector: bool = True
     phone_confidence_threshold: float = 0.28
+    enable_pose_fallback: bool = True
 
     # Optional local GPU VLM check (e.g. Ollama moondream on RTX 3050)
     enable_vlm_check: bool = False

@@ -11,16 +11,19 @@ import numpy as np
 from faceclock.detectors.presence import resolve_model_path
 
 DEFAULT_YOLO_PATH = resolve_model_path("yolov8n.onnx")
+_COCO_PERSON_CLASS_ID = 0
 _COCO_CELL_PHONE_CLASS_ID = 67
 
 
 @dataclass
 class PhoneDetectionResult:
-    """Result of running YOLOv8n cell-phone detection on a frame."""
+    """Result of running YOLOv8n cell-phone + person detection on a frame."""
 
     phone_detected: bool
     confidence: float
     box: tuple[int, int, int, int] | None = None  # (x, y, w, h) in frame coords
+    person_detected: bool = False
+    person_confidence: float = 0.0
 
 
 class PhoneDetector:
@@ -63,12 +66,21 @@ class PhoneDetector:
         out = self._net.forward()  # Shape: (1, 84, 8400)
 
         preds = out[0]
+        person_scores = preds[4 + _COCO_PERSON_CLASS_ID, :]
+        person_conf = float(np.max(person_scores)) if person_scores.size else 0.0
+        person_ok = person_conf >= 0.45
+
         phone_scores = preds[4 + _COCO_CELL_PHONE_CLASS_ID, :]
         best_idx = int(np.argmax(phone_scores))
         best_conf = float(phone_scores[best_idx])
 
         if best_conf < self.conf_threshold:
-            return PhoneDetectionResult(phone_detected=False, confidence=best_conf)
+            return PhoneDetectionResult(
+                phone_detected=False,
+                confidence=best_conf,
+                person_detected=person_ok,
+                person_confidence=person_conf,
+            )
 
         cx, cy, bw, bh = preds[0:4, best_idx]
         sx, sy = w / 640.0, h / 640.0
@@ -77,10 +89,17 @@ class PhoneDetector:
         box_w = max(1, int(bw * sx))
         box_h = max(1, int(bh * sy))
         if box_w < 14 or box_h < 14:
-            return PhoneDetectionResult(phone_detected=False, confidence=best_conf)
+            return PhoneDetectionResult(
+                phone_detected=False,
+                confidence=best_conf,
+                person_detected=person_ok,
+                person_confidence=person_conf,
+            )
 
         return PhoneDetectionResult(
             phone_detected=True,
             confidence=best_conf,
             box=(x, y, box_w, box_h),
+            person_detected=person_ok,
+            person_confidence=person_conf,
         )

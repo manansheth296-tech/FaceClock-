@@ -130,6 +130,7 @@ class SettingsView(QWidget):
 
         for chk in (
             self.low_power_chk,
+            self.pose_fallback_chk,
             self.auto_start_chk,
             self.phone_chk,
             self.eye_alarm_chk,
@@ -294,6 +295,12 @@ class SettingsView(QWidget):
         self.low_power_chk = QCheckBox("Adaptive Low-Power Mode (1 fps when stable, instant wake-up)")
         self.low_power_chk.setChecked(config.enable_adaptive_low_power)
         cam_lay.addWidget(self.low_power_chk)
+
+        self.pose_fallback_chk = QCheckBox(
+            "Pose & Person desk fallback (PoseLandmarker Lite + YOLOv8n when face is down)"
+        )
+        self.pose_fallback_chk.setChecked(config.enable_pose_fallback)
+        cam_lay.addWidget(self.pose_fallback_chk)
         root.addWidget(cam_card)
 
         # Group 2: Timers & Alarms
@@ -629,6 +636,7 @@ class SettingsView(QWidget):
         self._sync_ip_cam_visibility()
         self._populate_cameras(primary_index=1, backup_index=0)
         self.low_power_chk.setChecked(True)
+        self.pose_fallback_chk.setChecked(True)
         self.away_spin.setValue(8.0)
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
@@ -684,6 +692,7 @@ class SettingsView(QWidget):
             camera_index=int(self.camera_combo.currentData() or 0),
             backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
             enable_adaptive_low_power=self.low_power_chk.isChecked(),
+            enable_pose_fallback=self.pose_fallback_chk.isChecked(),
             preview_fps=self.preview_fps_spin.value(),
             away_grace_seconds=self.away_spin.value(),
             return_confirm_seconds=self.return_spin.value(),

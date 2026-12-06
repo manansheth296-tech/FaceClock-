@@ -18,6 +18,7 @@ from faceclock.config import AppConfig
 from faceclock.core.state_machine import StudyState, StudyStateMachine
 from faceclock.detectors.app_blocker import find_blocked_reason
 from faceclock.detectors.phone_detector import DEFAULT_YOLO_PATH, PhoneDetector
+from faceclock.detectors.pose_detector import DEFAULT_POSE_MODEL_PATH, PoseFallbackDetector
 from faceclock.detectors.presence import DEFAULT_MODEL_PATH, FacePresenceDetector
 from faceclock.detectors.vlm_checker import (
     check_frame_with_ollama,
@@ -214,6 +215,7 @@ class PresenceWorker(QThread):
     def run(self) -> None:
         detector: FacePresenceDetector | None = None
         phone_detector: PhoneDetector | None = None
+        pose_detector: PoseFallbackDetector | None = None
         cap: cv2.VideoCapture | None = None
         try:
             detector = FacePresenceDetector(
@@ -229,6 +231,8 @@ class PresenceWorker(QThread):
                     model_path=DEFAULT_YOLO_PATH,
                     conf_threshold=self._config.phone_confidence_threshold,
                 )
+            if self._config.enable_pose_fallback:
+                pose_detector = PoseFallbackDetector(model_path=DEFAULT_POSE_MODEL_PATH)
 
             primary_idx: int | str = self._config.camera_index
             primary_label = f"Camera {primary_idx}"
@@ -263,6 +267,8 @@ class PresenceWorker(QThread):
             last_phone_box: tuple[int, int, int, int] | None = None
             last_phone_conf = 0.0
             phone_hold_ticks = 0
+            last_person_detected = False
+            last_person_conf = 0.0
             pending_frame = first_frame
             failed_since: float | None = None
             prev_small_gray: np.ndarray | None = None
@@ -356,6 +362,8 @@ class PresenceWorker(QThread):
 
                     if phone_detector is not None and phone_detector.available and ai_step % 2 == 1:
                         p_res = phone_detector.detect_phone(frame)
+                        last_person_detected = p_res.person_detected
+                        last_person_conf = p_res.person_confidence
                         if p_res.phone_detected:
                             last_phone_box = p_res.box
                             last_phone_conf = p_res.confidence
@@ -375,6 +383,16 @@ class PresenceWorker(QThread):
                     last_reason = result.reason
                     self.calibration_updated.emit(result.yaw, result.pitch, result.ear)
                     self.eyes_closed_updated.emit(result.eyes_closed)
+
+                    if not result.face_detected and last_phone_box is None:
+                        if pose_detector is not None and pose_detector.available:
+                            pose_res = pose_detector.analyze_frame(frame)
+                            if pose_res.person_seated:
+                                last_is_studying = True
+                                last_reason = pose_res.reason
+                        if not last_is_studying and last_person_detected:
+                            last_is_studying = True
+                            last_reason = f"Seated at desk (Person {last_person_conf:.0%})"
 
                     if last_phone_box is not None:
                         last_is_studying = False
@@ -442,6 +460,8 @@ class PresenceWorker(QThread):
                 cap.release()
             if detector is not None:
                 detector.close()
+            if pose_detector is not None:
+                pose_detector.close()
 
     def _maybe_trigger_vlm(self, frame_bgr: np.ndarray) -> None:
         now = time.monotonic()

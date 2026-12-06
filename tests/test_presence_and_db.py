@@ -379,3 +379,27 @@ def test_validate_ip_camera_url() -> None:
     assert validate_ip_camera_url("")[0] is False
     assert validate_ip_camera_url("file:///C:/video.mp4")[0] is False
     assert validate_ip_camera_url("http://")[0] is False
+
+
+def test_pose_fallback_detector_and_landmarks() -> None:
+    from types import SimpleNamespace
+
+    from faceclock.detectors.pose_detector import (
+        PoseFallbackDetector,
+        evaluate_pose_landmarks,
+    )
+
+    detector = PoseFallbackDetector()
+    try:
+        assert detector.available is True
+        blank = np.zeros((240, 320, 3), dtype=np.uint8)
+        res = detector.analyze_frame(blank)
+        assert res.person_seated is False
+    finally:
+        detector.close()
+
+    lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.9) for _ in range(13)]
+    assert evaluate_pose_landmarks(lms).person_seated is True
+
+    hidden_lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.1) for _ in range(13)]
+    assert evaluate_pose_landmarks(hidden_lms).person_seated is False
