@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -70,7 +70,7 @@ class CommandPaletteDialog(QDialog):
                 outline: none;
             }}
             QListWidget::item {{
-                padding: 6px 8px;
+                padding: 0px;
                 border-radius: 2px;
             }}
             QListWidget::item:selected {{
@@ -112,8 +112,9 @@ class CommandPaletteDialog(QDialog):
             item = QListWidgetItem()
             row = QWidget()
             row.setStyleSheet("background: transparent;")
+            row.setMinimumHeight(32)
             lay = QHBoxLayout(row)
-            lay.setContentsMargins(6, 3, 6, 3)
+            lay.setContentsMargins(10, 6, 10, 6)
             lbl = QLabel(cmd.label)
             lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {self._theme.text_primary};")
             sc = QLabel(cmd.shortcut)
@@ -124,7 +125,7 @@ class CommandPaletteDialog(QDialog):
             lay.addWidget(lbl)
             lay.addStretch()
             lay.addWidget(sc)
-            item.setSizeHint(row.sizeHint())
+            item.setSizeHint(QSize(0, 32))
             self.list_widget.addItem(item)
             self.list_widget.setItemWidget(item, row)
         if self._filtered:
