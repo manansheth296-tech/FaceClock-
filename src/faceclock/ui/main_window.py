@@ -594,9 +594,28 @@ class MainWindow(QMainWindow):
         self.settings_view.apply_theme(theme_name)
         self.cockpit_clock.set_theme(t)
         self.pipeline_strip.set_theme(t)
+        disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
+        disabled_bg = "#121418" if t.is_dark else "#ECEFF3"
+        disabled_bd = "#1E2229" if t.is_dark else "#D8DDE6"
         self.start_btn.setStyleSheet(
-            f"background-color: {t.accent_dark}; color: {t.accent_btn_text};"
-            f"border: 1px solid {t.accent_dark}; border-radius: 3px; font-weight: 700;"
+            f"""
+            QPushButton {{
+                background-color: {t.accent_dark};
+                color: {t.accent_btn_text};
+                border: 1px solid {t.accent_dark};
+                border-radius: 3px;
+                font-weight: 700;
+            }}
+            QPushButton:hover {{
+                background-color: {t.accent_hover_dark};
+                border-color: {t.accent_hover_dark};
+            }}
+            QPushButton:disabled {{
+                background-color: {disabled_bg};
+                color: {disabled_fg};
+                border: 1px solid {disabled_bd};
+            }}
+            """
         )
         self.preview_chk.set_theme_colors(t.accent_light, t.is_dark)
         self.brand_lbl.setStyleSheet(
