@@ -480,6 +480,7 @@ class StudyController(QObject):
         self._last_eye_alarm_at = 0.0
 
         self._pomodoro_is_break = False
+        self._pomodoro_paused = False
         self._pomodoro_phase_elapsed = 0.0
         self._last_pomo_tick = time.monotonic()
         self._time_stops: list[TimeStop] = []
@@ -499,34 +500,73 @@ class StudyController(QObject):
             return
         self._session_started_at = datetime.now()
         self._intervals = []
-        self._current_interval_state = StudyState.STUDYING.value
-        self._current_interval_start = self._session_started_at
-        self._last_pause_reason = ""
         self._session_allowed_windows.clear()
         self._last_pause_started_mono = None
         self._last_pause_was_blocked = False
         self._last_unrecovered_pause = None
-        self._is_studying = True
-        self._ai_status = "Starting camera..."
-        self._blocked_reason = None
+
+        standby_running = (
+            self._presence_worker is not None and self._presence_worker.isRunning()
+        )
+        if not standby_running:
+            self._is_studying = False
+            self._ai_status = "Starting camera..."
+
+        if self.config.app_blocking_enabled:
+            self._blocked_reason = check_active_window(
+                blocked_exe_names=self.config.blocked_exe_names,
+                blocked_window_keywords=self.config.blocked_window_keywords,
+                check_all_visible_windows=self.config.check_all_visible_windows,
+                allowed_window_keywords=self.config.allowed_window_keywords,
+                session_allowed_titles=(),
+            )
+        else:
+            self._blocked_reason = None
+
         self._blocked_since = None
         self._nudge_sent_for_block = False
         self._seated_since = None
         self._pomodoro_is_break = False
+        self._pomodoro_paused = False
         self._pomodoro_phase_elapsed = 0.0
         self._last_pomo_tick = time.monotonic()
         self._time_stops = []
 
-        self.machine.start(time.monotonic())
+        self.machine.start(
+            time.monotonic(),
+            initial_studying=self._is_studying,
+            initial_blocked_reason=self._blocked_reason,
+        )
+        self._current_interval_state = self.machine.state.value
+        self._current_interval_start = self._session_started_at
+        if self.machine.state == StudyState.PAUSED_BLOCKED_APP:
+            self._last_pause_reason = self.machine.blocked_reason or "Blocked app"
+            self._last_pause_started_mono = time.monotonic()
+            self._last_pause_was_blocked = True
+        elif self.machine.state == StudyState.PAUSED_AWAY:
+            self._last_pause_reason = (
+                self._plain_pause_reason(self._ai_status)
+                if standby_running
+                else "Waiting for presence"
+            )
+            self._last_pause_started_mono = time.monotonic()
+        else:
+            self._last_pause_reason = ""
+
         self._ensure_workers_running()
         self._tick_timer.start()
         self._emit_snapshot()
 
     def pause_manual(self) -> None:
+        self._pomodoro_paused = False
         self.machine.pause_manual(time.monotonic())
         self._emit_snapshot()
 
     def resume_manual(self) -> None:
+        if self._pomodoro_is_break:
+            self._pomodoro_is_break = False
+            self._pomodoro_phase_elapsed = 0.0
+        self._pomodoro_paused = False
         self.machine.resume_manual(time.monotonic())
         self._last_pomo_tick = time.monotonic()
         self._emit_snapshot()
@@ -870,13 +910,20 @@ class StudyController(QObject):
                 if self._pomodoro_phase_elapsed >= target:
                     self._pomodoro_is_break = False
                     self._pomodoro_phase_elapsed = 0.0
+                    if self._pomodoro_paused:
+                        self._pomodoro_paused = False
+                        self._last_pause_reason = ""
+                        self.machine.resume_manual(now)
                     self.pomodoro_alert.emit("Break finished! Ready for the next study block.")
             elif new_state == StudyState.STUDYING:
                 self._pomodoro_phase_elapsed += dt_pomo
                 target = max(60.0, self.config.pomodoro_work_minutes * 60.0)
                 if self._pomodoro_phase_elapsed >= target:
                     self._pomodoro_is_break = True
+                    self._pomodoro_paused = True
                     self._pomodoro_phase_elapsed = 0.0
+                    self.machine.pause_manual(now)
+                    self._last_pause_reason = "Pomodoro break"
                     self.pomodoro_alert.emit(
                         f"Great focus! Take a {self.config.pomodoro_break_minutes}-minute break."
                     )

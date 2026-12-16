@@ -82,3 +82,19 @@ def test_reclaim_pause_seconds_no_double_counting() -> None:
     assert sm.counters.paused_away_seconds == 0.0
     assert sm.counters.active_study_seconds == 30.0
     assert sm.counters.total_elapsed_seconds == total_before
+
+
+def test_start_inactive_or_blocked_does_not_credit_active_time() -> None:
+    sm_away = StudyStateMachine(away_grace_seconds=5.0, return_confirm_seconds=2.0)
+    sm_away.start(0.0, initial_studying=False)
+    assert sm_away.state == StudyState.PAUSED_AWAY
+    sm_away.tick(10.0, is_studying=False)
+    assert sm_away.counters.active_study_seconds == 0.0
+    assert sm_away.counters.paused_away_seconds == 10.0
+
+    sm_blk = StudyStateMachine(away_grace_seconds=5.0, return_confirm_seconds=2.0)
+    sm_blk.start(0.0, initial_studying=False, initial_blocked_reason="App: discord.exe")
+    assert sm_blk.state == StudyState.PAUSED_BLOCKED_APP
+    sm_blk.tick(15.0, is_studying=True, blocked_reason="App: discord.exe")
+    assert sm_blk.counters.active_study_seconds == 0.0
+    assert sm_blk.counters.paused_blocked_seconds == 15.0

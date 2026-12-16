@@ -383,3 +383,12 @@ def test_pose_fallback_detector_and_landmarks() -> None:
 
     hidden_lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.1) for _ in range(13)]
     assert evaluate_pose_landmarks(hidden_lms).person_seated is False
+
+    one_shoulder_lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.9) for _ in range(13)]
+    one_shoulder_lms[12] = SimpleNamespace(x=0.5, y=0.5, visibility=0.05)
+    assert evaluate_pose_landmarks(one_shoulder_lms).person_seated is False
+
+    headless_lms = [SimpleNamespace(x=0.5, y=0.5, visibility=0.9) for _ in range(13)]
+    for idx in (0, 7, 8):
+        headless_lms[idx] = SimpleNamespace(x=0.5, y=0.5, visibility=0.05)
+    assert evaluate_pose_landmarks(headless_lms).person_seated is False

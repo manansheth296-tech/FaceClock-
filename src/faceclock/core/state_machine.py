@@ -59,14 +59,27 @@ class StudyStateMachine:
         self.away_grace_seconds = max(0.0, away_grace_seconds)
         self.return_confirm_seconds = max(0.0, return_confirm_seconds)
 
-    def start(self, now: float) -> None:
+    def start(
+        self,
+        now: float,
+        *,
+        initial_studying: bool = True,
+        initial_blocked_reason: str | None = None,
+    ) -> None:
         """Start a fresh study session."""
         self.counters = SessionCounters()
-        self.blocked_reason = None
         self._away_since = None
         self._return_since = None
         self._last_tick = now
-        self.state = StudyState.STUDYING
+        if initial_blocked_reason:
+            self.blocked_reason = initial_blocked_reason
+            self.state = StudyState.PAUSED_BLOCKED_APP
+        elif initial_studying:
+            self.blocked_reason = None
+            self.state = StudyState.STUDYING
+        else:
+            self.blocked_reason = None
+            self.state = StudyState.PAUSED_AWAY
 
     def pause_manual(self, now: float) -> None:
         """Manually pause the active session; auto-resume will not override this."""

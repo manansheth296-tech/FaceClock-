@@ -32,9 +32,16 @@ def evaluate_pose_landmarks(landmarks: list[object]) -> PosePresenceResult:
     right_sh = landmarks[12]
     l_vis = float(getattr(left_sh, "visibility", 0.0) or 0.0)
     r_vis = float(getattr(right_sh, "visibility", 0.0) or 0.0)
-    sh_conf = max(l_vis, r_vis)
-    if min(l_vis, r_vis) < 0.35 and sh_conf < 0.55:
+    sh_conf = (l_vis + r_vis) * 0.5
+    if min(l_vis, r_vis) < 0.45 or sh_conf < 0.55:
         return PosePresenceResult(False, sh_conf, "Shoulders not visible")
+
+    head_vis = max(
+        float(getattr(landmarks[idx], "visibility", 0.0) or 0.0)
+        for idx in (0, 7, 8)
+    )
+    if head_vis < 0.35:
+        return PosePresenceResult(False, sh_conf, "Head not visible")
 
     mid_x = (float(left_sh.x) + float(right_sh.x)) * 0.5  # type: ignore[attr-defined]
     mid_y = (float(left_sh.y) + float(right_sh.y)) * 0.5  # type: ignore[attr-defined]
@@ -57,9 +64,9 @@ class PoseFallbackDetector:
                     base_options=base_options,
                     running_mode=mp.tasks.vision.RunningMode.IMAGE,
                     num_poses=1,
-                    min_pose_detection_confidence=0.45,
-                    min_pose_presence_confidence=0.45,
-                    min_tracking_confidence=0.45,
+                    min_pose_detection_confidence=0.55,
+                    min_pose_presence_confidence=0.55,
+                    min_tracking_confidence=0.55,
                 )
                 self._landmarker = mp.tasks.vision.PoseLandmarker.create_from_options(options)
             except Exception:
