@@ -218,6 +218,14 @@ def build_studio_qss(theme_name: str) -> str:
         disabled_bd = "#CBD5E1"
         header_bd = "1px solid #E2E8F0"
 
+    meipass = getattr(sys, "_MEIPASS", None)
+    chevron_path = (
+        Path(meipass) / "assets" / "icons" / "chevron_down.svg"
+        if meipass
+        else Path(__file__).resolve().parents[3] / "assets" / "icons" / "chevron_down.svg"
+    )
+    chevron_url = chevron_path.as_posix()
+
     return f"""
 QMainWindow, QDialog {{
     background-color: {t.win_bg};
@@ -325,37 +333,52 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
     border: {bw}px solid {t.card_border};
     border-radius: {10 if t.is_brutal else 16}px;
     padding: 6px 14px;
-    min-height: 18px;
+    min-height: 20px;
     font-size: 12px;
     font-weight: {600 if t.is_brutal else 500};
+}}
+QComboBox {{
+    padding-right: 30px;
+}}
+QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{
+    border-color: {t.accent_dark};
 }}
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTextEdit:focus {{
     border-color: {t.accent_dark};
 }}
 QComboBox::drop-down {{
     subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 24px;
+    subcontrol-position: center right;
+    width: 26px;
     border: none;
     background: transparent;
+}}
+QComboBox::down-arrow {{
+    image: url("{chevron_url}");
+    width: 13px;
+    height: 13px;
 }}
 QComboBox QAbstractItemView {{
     background-color: #FFFFFF;
     color: {t.text_primary};
     border: {bw}px solid {t.card_border};
-    border-radius: 8px;
-    padding: 4px;
+    border-radius: {10 if t.is_brutal else 14}px;
+    padding: 6px;
     outline: none;
+    selection-background-color: {'#FFE17C' if t.is_brutal else '#F1F5F9'};
+    selection-color: {'#000000' if t.is_brutal else '#0F172A'};
 }}
 QComboBox QAbstractItemView::item {{
     background-color: #FFFFFF;
     color: {t.text_primary};
-    padding: 6px 10px;
-    border-radius: 6px;
+    padding: 7px 12px;
+    min-height: 22px;
+    border-radius: {6 if t.is_brutal else 10}px;
 }}
 QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:hover {{
-    background-color: {'#FFE17C' if t.is_brutal else '#0F172A'};
-    color: {'#000000' if t.is_brutal else '#FFFFFF'};
+    background-color: {'#FFE17C' if t.is_brutal else '#F1F5F9'};
+    color: {'#000000' if t.is_brutal else '#0F172A'};
+    font-weight: 700;
 }}
 QTabWidget::pane {{
     background: transparent;

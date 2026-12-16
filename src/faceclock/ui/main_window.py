@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QListView,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -299,7 +300,10 @@ class MainWindow(QMainWindow):
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.subject_combo = QComboBox()
-        self.subject_combo.setMinimumWidth(115)
+        self.subject_combo.setMinimumWidth(125)
+        subj_lv = QListView(self.subject_combo)
+        subj_lv.setSpacing(2)
+        self.subject_combo.setView(subj_lv)
         for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(self.controller.config.active_subject)

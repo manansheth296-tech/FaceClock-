@@ -41,6 +41,7 @@ class MiniClockWindow(QWidget):
         if always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFixedSize(320, 114)
         self._drag_pos: QPoint | None = None
         self._theme = get_theme(theme_name)

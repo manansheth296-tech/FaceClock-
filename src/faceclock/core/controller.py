@@ -139,7 +139,7 @@ class PresenceWorker(QThread):
 
     def stop_worker(self) -> None:
         self._running = False
-        self.wait(2500)
+        self.wait(450)
 
     def _open_camera(self, source: int | str) -> cv2.VideoCapture | None:
         if isinstance(source, str):
@@ -411,7 +411,7 @@ class AppBlockerWorker(QThread):
 
     def stop_worker(self) -> None:
         self._running = False
-        self.wait(2500)
+        self.wait(450)
 
     def run(self) -> None:
         while self._running:
@@ -654,6 +654,7 @@ class StudyController(QObject):
             self._presence_worker.set_preview_size(width, height)
 
     def apply_config(self, new_config: AppConfig) -> None:
+        old = self.config
         self.config = new_config
         self.config.save(self.config_path)
         self.machine.update_thresholds(
@@ -661,13 +662,33 @@ class StudyController(QObject):
             return_confirm_seconds=new_config.return_confirm_seconds,
         )
         self._streak_days = self.db.get_streak_days(new_config.streak_minimum_minutes * 60.0)
-        if self.machine.state != StudyState.IDLE:
-            self._stop_workers()
-            self._ensure_workers_running()
-        elif self.config.auto_start_when_seated:
-            self._start_standby_presence()
-        else:
-            self._stop_workers()
+
+        cam_ai_changed = any(
+            getattr(old, k) != getattr(new_config, k)
+            for k in (
+                "camera_source_mode",
+                "ip_camera_url",
+                "camera_index",
+                "backup_camera_index",
+                "detection_mode",
+                "enable_pose_fallback",
+                "max_yaw_degrees",
+                "max_pitch_up_degrees",
+                "min_pitch_down_degrees",
+                "min_eye_aspect_ratio",
+                "enable_adaptive_low_power",
+                "preview_fps",
+                "auto_start_when_seated",
+            )
+        )
+        if cam_ai_changed or self._presence_worker is None:
+            if self.machine.state != StudyState.IDLE:
+                self._stop_workers()
+                self._ensure_workers_running()
+            elif self.config.auto_start_when_seated:
+                self._start_standby_presence()
+            else:
+                self._stop_workers()
         self._emit_snapshot()
 
     def get_recent_sessions(self) -> list[StudySessionRecord]:

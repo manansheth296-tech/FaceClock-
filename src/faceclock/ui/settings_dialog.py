@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListView,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -35,6 +36,16 @@ from faceclock.config import (
 )
 from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
 from faceclock.ui.widgets import StageCard, ToggleSwitch
+
+
+class _NoWheelFilter(QObject):
+    """Ignore mouse wheel events on dropdowns/spinboxes so page scrolling never alters values."""
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Wheel:
+            event.ignore()
+            return True
+        return super().eventFilter(obj, event)
 
 
 class SettingsView(QWidget):
@@ -135,6 +146,7 @@ class SettingsView(QWidget):
             self._text_save_timer.start()
 
     def _wire_auto_save(self) -> None:
+        self._no_wheel_filter = _NoWheelFilter(self)
         for combo in (
             self.mode_combo,
             self.source_mode_combo,
@@ -143,6 +155,11 @@ class SettingsView(QWidget):
             self.theme_combo,
             self.profile_combo,
         ):
+            combo.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            combo.installEventFilter(self._no_wheel_filter)
+            lv = QListView(combo)
+            lv.setSpacing(2)
+            combo.setView(lv)
             combo.currentIndexChanged.connect(self._emit_save)
 
         for chk in (
@@ -168,6 +185,8 @@ class SettingsView(QWidget):
             self.pomo_break_spin,
             self.preview_fps_spin,
         ):
+            spin.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            spin.installEventFilter(self._no_wheel_filter)
             spin.valueChanged.connect(self._emit_save)
 
         self.ip_url_edit.textChanged.connect(self._schedule_text_save)
