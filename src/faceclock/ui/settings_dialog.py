@@ -675,7 +675,7 @@ class SettingsView(QWidget):
             backup_index=int(self.backup_camera_combo.currentData() or 0),
         )
 
-    def _populate_cameras(self, primary_index: int = 1, backup_index: int = 0) -> None:
+    def _populate_cameras(self, primary_index: int = 0, backup_index: int = 1) -> None:
         devices = QMediaDevices.videoInputs()
         items = (
             [(idx, f"{idx}: {dev.description()}") for idx, dev in enumerate(devices)]
@@ -727,7 +727,7 @@ class SettingsView(QWidget):
         self.source_mode_combo.setCurrentIndex(0)
         self.ip_url_edit.setText("")
         self._sync_ip_cam_visibility()
-        self._populate_cameras(primary_index=1, backup_index=0)
+        self._populate_cameras(primary_index=0, backup_index=1)
         self.low_power_chk.setChecked(True)
         self.pose_fallback_chk.setChecked(True)
         self.away_spin.setValue(8.0)

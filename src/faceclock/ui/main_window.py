@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 import sys
@@ -192,6 +193,9 @@ class MainWindow(QMainWindow):
         self._set_active_page(0)
         self._on_sessions_changed(self.controller.get_recent_sessions())
         self.controller._emit_snapshot()
+        self._no_cam_prompted = False
+        self._no_cam_prompted_runtime = False
+        QTimer.singleShot(350, self._maybe_prompt_no_camera)
 
     def _build_top_header(self) -> QFrame:
         t = self._theme
@@ -765,6 +769,13 @@ class MainWindow(QMainWindow):
         elif "unavailable" in snap.ai_status.lower() or "error" in snap.ai_status.lower():
             self.pipeline_strip.update_pipeline("FAULT", "HALTED", "ERROR", False)
             self.camera_viewport.set_placeholder(f"Sensor Error:\n{snap.ai_status}")
+            if (
+                "unavailable" in snap.ai_status.lower()
+                and snap.state != StudyState.IDLE
+                and not self._no_cam_prompted_runtime
+            ):
+                self._no_cam_prompted_runtime = True
+                QTimer.singleShot(0, lambda: self._maybe_prompt_no_camera(force_runtime=True))
         else:
             vis_mode = "POSE+FACE" if self.controller.config.enable_pose_fallback else self.controller.config.detection_mode.upper()
             out_code = "STUDYING" if snap.state == StudyState.STUDYING else snap.state.name
@@ -897,6 +908,34 @@ class MainWindow(QMainWindow):
                 self.controller.calibration_updated.disconnect(dlg.on_live_telemetry)
             except RuntimeError:
                 pass
+
+    def _maybe_prompt_no_camera(self, force_runtime: bool = False) -> None:
+        """Show themed IP-camera setup dialog ONLY when zero local cameras are detected."""
+        from faceclock.ui.no_camera_dialog import (
+            NoCameraDialog,
+            has_local_cameras,
+            should_prompt_ip_camera,
+        )
+
+        if has_local_cameras():
+            return
+        if not should_prompt_ip_camera(self.controller.config, 0):
+            return
+        if not force_runtime and self._no_cam_prompted:
+            return
+        self._no_cam_prompted = True
+
+        dlg = NoCameraDialog(self.controller.config, self)
+        if dlg.exec() == NoCameraDialog.DialogCode.Accepted and dlg.selected_ip_url:
+            new_cfg = replace(
+                self.controller.config,
+                camera_source_mode="ip_stream",
+                ip_camera_url=dlg.selected_ip_url,
+            )
+            self.controller.apply_config(new_cfg)
+            self.settings_view.set_config(new_cfg)
+        elif dlg.open_settings_requested:
+            self._set_active_page(2)
 
     def changeEvent(self, event: object) -> None:
         super().changeEvent(event)  # type: ignore[arg-type]

@@ -77,8 +77,8 @@ class AppConfig:
     detection_mode: str = "landmarker"  # "landmarker" or "presence_only"
     camera_source_mode: str = "usb"  # "usb" or "ip_stream"
     ip_camera_url: str = ""
-    camera_index: int = 1
-    backup_camera_index: int = 0
+    camera_index: int = 0
+    backup_camera_index: int = 1
     camera_connect_timeout_seconds: float = 5.0
     poll_interval_seconds: float = 0.1
     preview_fps: int = 28

@@ -392,3 +392,30 @@ def test_pose_fallback_detector_and_landmarks() -> None:
     for idx in (0, 7, 8):
         headless_lms[idx] = SimpleNamespace(x=0.5, y=0.5, visibility=0.05)
     assert evaluate_pose_landmarks(headless_lms).person_seated is False
+
+
+def test_no_camera_prompt_guard_and_themed_dialogs(monkeypatch) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from faceclock.config import AppConfig
+    from faceclock.ui.glass_theme import THEMES
+    from faceclock.ui.no_camera_dialog import NoCameraDialog, should_prompt_ip_camera
+
+    app = QApplication.instance() or QApplication([])
+    cfg = AppConfig()
+    assert cfg.camera_index == 0
+    assert cfg.backup_camera_index == 1
+
+    assert should_prompt_ip_camera(cfg, local_camera_count=1) is False
+    assert should_prompt_ip_camera(cfg, local_camera_count=0) is True
+    cfg_ip = AppConfig(camera_source_mode="ip_stream", ip_camera_url="http://192.168.1.5:8080/video")
+    assert should_prompt_ip_camera(cfg_ip, local_camera_count=0) is False
+
+    for theme_name in THEMES:
+        dlg = NoCameraDialog(AppConfig(theme=theme_name))
+        assert dlg.windowTitle()
+        dlg.close()
+    app.processEvents()
