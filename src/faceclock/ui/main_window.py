@@ -282,20 +282,25 @@ class MainWindow(QMainWindow):
         t = self._theme
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        root = QVBoxLayout(page)
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addStretch()
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        container.setMinimumWidth(800)
+        container.setMaximumWidth(1320)
+        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+        root = QVBoxLayout(container)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(16)
 
-        # Centered Hero Focus Stage
-        stage_row = QHBoxLayout()
-        stage_row.addStretch()
-
+        # Hero Focus Stage (scales cleanly up to 1320px alongside the dock)
         hero_card = QFrame()
         hero_card.setObjectName("stageSurface")
-        hero_card.setMinimumWidth(620)
-        hero_card.setMaximumWidth(740)
         hero_lay = QVBoxLayout(hero_card)
-        hero_lay.setContentsMargins(24, 18, 24, 20)
+        hero_lay.setContentsMargins(28, 20, 28, 22)
         hero_lay.setSpacing(14)
 
         # Top row inside stage: Status Pill + Context Selectors
@@ -409,14 +414,11 @@ class MainWindow(QMainWindow):
             f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
         )
         hero_lay.addWidget(self.stops_label)
+        root.addWidget(hero_card, stretch=3)
 
-        stage_row.addWidget(hero_card, stretch=1)
-        stage_row.addStretch()
-        root.addLayout(stage_row)
-
-        # Bottom Utility Dock: Recent Sessions (left) + Fixed PiP Camera Monitor (right)
+        # Bottom Utility Dock: Recent Sessions (left) + Scalable Glitch-Free Camera Monitor (right)
         dock = QHBoxLayout()
-        dock.setSpacing(14)
+        dock.setSpacing(16)
 
         hist_card = QFrame()
         hist_card.setObjectName("stageSurface")
@@ -443,12 +445,13 @@ class MainWindow(QMainWindow):
         self.sessions_list.setSpacing(6)
         self.sessions_list.setMinimumHeight(130)
         hist_lay.addWidget(self.sessions_list, stretch=1)
-        dock.addWidget(hist_card, stretch=1)
+        dock.addWidget(hist_card, stretch=6)
 
-        # Compact Fixed-Size PiP Camera Monitor (zero resize-loop glitches)
+        # Scalable PiP Camera Monitor (scales with window on resize, never on frame arrival)
         self.preview_card = QFrame()
         self.preview_card.setObjectName("stageSurface")
-        self.preview_card.setFixedWidth(308)
+        self.preview_card.setMinimumWidth(290)
+        self.preview_card.setMaximumWidth(500)
         prev_lay = QVBoxLayout(self.preview_card)
         prev_lay.setContentsMargins(14, 12, 14, 10)
         prev_lay.setSpacing(8)
@@ -468,9 +471,8 @@ class MainWindow(QMainWindow):
         prev_lay.addLayout(prev_hdr)
 
         self.camera_viewport = CameraViewport(t)
-        self.camera_viewport.setFixedSize(280, 148)
-        self.controller.set_preview_size(280, 148)
-        prev_lay.addWidget(self.camera_viewport)
+        self.camera_viewport.resized.connect(self.controller.set_preview_size)
+        prev_lay.addWidget(self.camera_viewport, stretch=1)
 
         prev_foot = QHBoxLayout()
         self.ai_label = QLabel("Sensor idle")
@@ -488,8 +490,11 @@ class MainWindow(QMainWindow):
         prev_foot.addWidget(self.priv_note_lbl)
         prev_lay.addLayout(prev_foot)
 
-        dock.addWidget(self.preview_card)
-        root.addLayout(dock, stretch=1)
+        dock.addWidget(self.preview_card, stretch=4)
+        root.addLayout(dock, stretch=4)
+
+        outer.addWidget(container, stretch=1)
+        outer.addStretch()
         return page
 
     def showEvent(self, event: QShowEvent) -> None:

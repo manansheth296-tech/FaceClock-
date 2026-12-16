@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPaintEvent, QPen
+from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPaintEvent, QPen, QResizeEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -374,6 +374,8 @@ class SectionCard(QFrame):
 class CameraViewport(QWidget):
     """Glitch-free rounded QPainter camera canvas that never mutates layout sizeHint."""
 
+    resized = Signal(int, int)
+
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
@@ -382,10 +384,14 @@ class CameraViewport(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def sizeHint(self) -> QSize:
-        return QSize(268, 152)
+        return QSize(320, 180)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(200, 120)
+        return QSize(220, 130)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.resized.emit(event.size().width(), event.size().height())
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
