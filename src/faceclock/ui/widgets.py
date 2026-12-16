@@ -1,11 +1,21 @@
-"""Focus Studio custom QPainter widgets: ChronometerRing, CockpitClockWidget, PipelinePill, ToggleSwitch."""
+"""Theme-aware QPainter widgets for Minimalist Editorial & Neo-Brutalist UI."""
 
 from __future__ import annotations
 
 import math
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPaintEvent, QPen, QResizeEvent
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -16,11 +26,77 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from faceclock.ui.glass_theme import UITheme
+from faceclock.ui.glass_theme import UITheme, load_bundled_fonts
+
+
+class StudioCanvas(QWidget):
+    """Root background canvas: 32px dot-grid on #FFE17C (Neo-Brutalist) or serene mist (Editorial)."""
+
+    def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+
+    def set_theme(self, theme: UITheme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        w, h = self.width(), self.height()
+        if self._theme.is_brutal:
+            painter.fillRect(0, 0, w, h, QColor("#FFE17C"))
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 26))
+            step = 28
+            for y in range(14, h, step):
+                for x in range(14, w, step):
+                    painter.drawEllipse(QRectF(x - 1.5, y - 1.5, 3.0, 3.0))
+        else:
+            grad = QLinearGradient(0.0, 0.0, 0.0, float(h))
+            grad.setColorAt(0.0, QColor(self._theme.bg_grad_0))
+            grad.setColorAt(0.55, QColor(self._theme.bg_grad_1))
+            grad.setColorAt(1.0, QColor(self._theme.bg_grad_2))
+            painter.fillRect(0, 0, w, h, grad)
+
+
+class StageCard(QFrame):
+    """Card surface: 2px black border + 6px hard offset shadow (Brutalist) or soft hairline (Editorial)."""
+
+    def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+
+    def set_theme(self, theme: UITheme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self._theme.is_brutal:
+            off = 6.0
+            r = float(self._theme.card_radius)
+            card_w = max(10.0, self.width() - off - 1.0)
+            card_h = max(10.0, self.height() - off - 1.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#000000"))
+            painter.drawRoundedRect(QRectF(off, off, card_w, card_h), r, r)
+
+            painter.setBrush(QColor("#FFFFFF"))
+            painter.setPen(QPen(QColor("#000000"), 2.0))
+            painter.drawRoundedRect(QRectF(1.0, 1.0, card_w - 1.0, card_h - 1.0), r, r)
+        else:
+            r = float(self._theme.card_radius)
+            painter.setBrush(QColor("#FFFFFF"))
+            painter.setPen(QPen(QColor(self._theme.card_border), 1.0))
+            painter.drawRoundedRect(
+                QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0), r, r
+            )
 
 
 class ChronometerRing(QWidget):
-    """Smooth anti-aliased circular chronometer dial with tick marks and animated sweep."""
+    """Smooth anti-aliased circular goal dial adapting to Minimalist Editorial & Neo-Brutalist."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -32,7 +108,7 @@ class ChronometerRing(QWidget):
         self._anim = QPropertyAnimation(self, b"display_progress", self)
         self._anim.setDuration(260)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.setFixedSize(116, 116)
+        self.setFixedSize(124, 124)
 
     def _get_display_progress(self) -> float:
         return self._display_progress
@@ -64,118 +140,127 @@ class ChronometerRing(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        fonts = load_bundled_fonts()
 
         size = min(self.width(), self.height())
         cx, cy = self.width() / 2.0, self.height() / 2.0
-        outer_r = size / 2.0 - 6.0
-        arc_r = outer_r - 9.0
 
-        # Subtle outer dial ticks (24 ticks)
-        tick_col = QColor("#2D333B") if self._theme.is_dark else QColor("#CBD5E1")
-        major_col = QColor("#444C56") if self._theme.is_dark else QColor("#94A3B8")
-        for i in range(24):
-            angle = math.radians(i * 15.0 - 90.0)
-            is_major = i % 6 == 0
-            r_in = outer_r - (4.5 if is_major else 2.5)
-            pen = QPen(major_col if is_major else tick_col, 1.6 if is_major else 1.0)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.drawLine(
-                int(cx + math.cos(angle) * r_in),
-                int(cy + math.sin(angle) * r_in),
-                int(cx + math.cos(angle) * outer_r),
-                int(cy + math.sin(angle) * outer_r),
+        if self._theme.is_brutal:
+            arc_r = size / 2.0 - 14.0
+            arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
+            # Chunky Neo-Brutalist track (#B7C6C2) with black outline
+            painter.setPen(QPen(QColor("#000000"), 14.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            painter.drawEllipse(arc_rect)
+            painter.setPen(QPen(QColor("#B7C6C2"), 10.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            painter.drawEllipse(arc_rect)
+            if self._display_progress > 0.004:
+                span = -int(round(self._display_progress * 360.0 * 16.0))
+                painter.setPen(QPen(QColor("#FFE17C"), 10.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+                painter.drawArc(arc_rect, 90 * 16, span)
+
+            painter.setPen(QColor("#000000"))
+            painter.setFont(QFont(fonts["grotesk"], 16, QFont.Weight.Bold))
+            painter.drawText(
+                QRectF(0, cy - 17, self.width(), 22),
+                Qt.AlignmentFlag.AlignCenter,
+                self._center_label,
             )
+            painter.setFont(QFont(fonts["grotesk"], 7, QFont.Weight.Bold))
+            painter.drawText(
+                QRectF(0, cy + 7, self.width(), 14),
+                Qt.AlignmentFlag.AlignCenter,
+                "DAILY GOAL",
+            )
+        else:
+            arc_r = size / 2.0 - 10.0
+            arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
+            track_pen = QPen(QColor("#E2E8F0"), 4.0)
+            track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(track_pen)
+            painter.drawEllipse(arc_rect)
 
-        # Background track arc
-        track_col = QColor("#21262D") if self._theme.is_dark else QColor("#E2E8F0")
-        track_pen = QPen(track_col, 7.0)
-        track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(track_pen)
-        arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
-        painter.drawEllipse(arc_rect)
+            if self._display_progress > 0.004:
+                sweep_pen = QPen(QColor("#0F172A"), 4.5)
+                sweep_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(sweep_pen)
+                span = -int(round(self._display_progress * 360.0 * 16.0))
+                painter.drawArc(arc_rect, 90 * 16, span)
 
-        # Active sweep arc
-        if self._display_progress > 0.004:
-            sweep_pen = QPen(self._color, 7.0)
-            sweep_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(sweep_pen)
-            span = -int(round(self._display_progress * 360.0 * 16.0))
-            painter.drawArc(arc_rect, 90 * 16, span)
-
-        # Center percentage & "GOAL" caption
-        fg = QColor(self._theme.text_primary)
-        sub_fg = QColor(self._theme.text_secondary)
-        painter.setPen(fg)
-        painter.setFont(QFont("Cascadia Mono", 15, QFont.Weight.Bold))
-        painter.drawText(
-            QRectF(0, cy - 16, self.width(), 22),
-            Qt.AlignmentFlag.AlignCenter,
-            self._center_label,
-        )
-        painter.setPen(sub_fg)
-        painter.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        painter.drawText(
-            QRectF(0, cy + 7, self.width(), 14),
-            Qt.AlignmentFlag.AlignCenter,
-            "GOAL",
-        )
+            painter.setPen(QColor("#0F172A"))
+            painter.setFont(QFont(fonts["serif"], 20, QFont.Weight.Normal))
+            painter.drawText(
+                QRectF(0, cy - 19, self.width(), 24),
+                Qt.AlignmentFlag.AlignCenter,
+                self._center_label,
+            )
+            painter.setPen(QColor("#475569"))
+            painter.setFont(QFont(fonts["inter"], 7, QFont.Weight.Medium))
+            painter.drawText(
+                QRectF(0, cy + 7, self.width(), 14),
+                Qt.AlignmentFlag.AlignCenter,
+                "DAILY GOAL",
+            )
 
 
 class CockpitClockWidget(QWidget):
-    """Hero chronometer readout: circular progress dial + large tabular clock + status badge."""
+    """Hero chronometer readout: circular progress dial + large display timer."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 4, 0, 4)
-        root.setSpacing(18)
+        root.setSpacing(22)
 
         self.meter = ChronometerRing(theme)
         root.addWidget(self.meter)
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 4, 0, 4)
-        right.setSpacing(4)
+        right.setSpacing(2)
 
-        badge_row = QHBoxLayout()
-        badge_row.setSpacing(8)
-        self.state_code_lbl = QLabel("SESSION TIMER")
-        self.state_code_lbl.setStyleSheet(
-            f"color: {theme.text_secondary};"
-            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
-            "font-size: 10px; font-weight: 700; letter-spacing: 0.9px;"
-        )
-        badge_row.addWidget(self.state_code_lbl)
-        badge_row.addStretch()
-        right.addLayout(badge_row)
+        self.state_code_lbl = QLabel("SESSION · STANDBY")
+        right.addWidget(self.state_code_lbl)
 
         self.time_lbl = QLabel("00:00:00")
-        self.time_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 42px; font-weight: 700; color: {theme.text_primary};"
-        )
         right.addWidget(self.time_lbl)
 
         self.sub_lbl = QLabel("General · 0% daily goal")
-        self.sub_lbl.setStyleSheet(
-            f"font-size: 12px; font-weight: 600; color: {theme.text_secondary};"
-        )
         right.addWidget(self.sub_lbl)
         right.addStretch()
 
         root.addLayout(right, stretch=1)
+        self.set_theme(theme)
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
-        self.time_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 42px; font-weight: 700; color: {theme.text_primary};"
-        )
-        self.sub_lbl.setStyleSheet(
-            f"font-size: 12px; font-weight: 600; color: {theme.text_secondary};"
-        )
+        fonts = load_bundled_fonts()
+        if theme.is_brutal:
+            self.state_code_lbl.setStyleSheet(
+                f"color: #171E19; font-family: '{fonts['grotesk']}', sans-serif;"
+                "font-size: 11px; font-weight: 700; letter-spacing: 0.8px;"
+            )
+            self.time_lbl.setStyleSheet(
+                f"font-family: '{fonts['grotesk']}', 'Consolas', monospace;"
+                "font-size: 46px; font-weight: 800; color: #000000;"
+            )
+            self.sub_lbl.setStyleSheet(
+                f"font-family: '{fonts['grotesk']}', sans-serif;"
+                "font-size: 12px; font-weight: 600; color: #171E19;"
+            )
+        else:
+            self.state_code_lbl.setStyleSheet(
+                f"color: #475569; font-family: '{fonts['inter']}', sans-serif;"
+                "font-size: 10px; font-weight: 600; letter-spacing: 1.2px;"
+            )
+            self.time_lbl.setStyleSheet(
+                f"font-family: '{fonts['serif']}', 'Georgia', serif;"
+                "font-size: 52px; font-weight: 400; color: #0F172A;"
+            )
+            self.sub_lbl.setStyleSheet(
+                f"font-family: '{fonts['inter']}', sans-serif;"
+                "font-size: 12px; font-weight: 500; color: #475569;"
+            )
         self.meter.set_theme(theme)
 
     def set_state_display(
@@ -184,46 +269,36 @@ class CockpitClockWidget(QWidget):
         sub_text: str,
         progress: float,
         accent_hex: str,
-        state_code: str = "STANDBY",
+        state_code: str = "STBY",
     ) -> None:
         self.time_lbl.setText(time_text)
         self.sub_lbl.setText(sub_text)
         self.state_code_lbl.setText(f"SESSION · {state_code}")
-        self.state_code_lbl.setStyleSheet(
-            f"color: {accent_hex};"
-            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
-            "font-size: 10px; font-weight: 700; letter-spacing: 0.9px;"
-        )
         self.meter.set_value(progress, accent_hex)
 
 
 class AIPipelineStrip(QFrame):
-    """Clean single-line sensor pipeline pill."""
+    """Single-line sensor pipeline pill."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("glassWell")
         self._theme = theme
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setContentsMargins(14, 8, 14, 8)
         lay.setSpacing(10)
 
         self.dot_lbl = QLabel("●")
-        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {theme.text_secondary};")
-        self.cap_lbl = QLabel("Source: IDLE")
-        self.vis_lbl = QLabel("Vision: STANDBY")
-        self.state_lbl = QLabel("Ready")
-        for lbl in (self.cap_lbl, self.vis_lbl, self.state_lbl):
-            lbl.setStyleSheet(
-                "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-                f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};"
-            )
+        self.cap_lbl = QLabel("CAM: USB")
+        self.vis_lbl = QLabel("MODEL: POSE+FACE")
+        self.state_lbl = QLabel("IDLE")
         lay.addWidget(self.dot_lbl)
         lay.addWidget(self.cap_lbl)
         lay.addWidget(self._sep(theme))
         lay.addWidget(self.vis_lbl)
         lay.addStretch()
         lay.addWidget(self.state_lbl)
+        self.set_theme(theme)
 
     def _sep(self, theme: UITheme) -> QLabel:
         s = QLabel("·")
@@ -232,20 +307,30 @@ class AIPipelineStrip(QFrame):
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
+        fonts = load_bundled_fonts()
+        ff = fonts["grotesk"] if theme.is_brutal else fonts["inter"]
+        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {theme.text_secondary};")
         for lbl in (self.cap_lbl, self.vis_lbl, self.state_lbl):
             lbl.setStyleSheet(
-                "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+                f"font-family: '{ff}', 'Consolas', sans-serif;"
                 f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};"
             )
 
     def update_pipeline(self, capture_txt: str, vision_txt: str, out_txt: str, active: bool) -> None:
+        fonts = load_bundled_fonts()
+        ff = fonts["grotesk"] if self._theme.is_brutal else fonts["inter"]
         self.cap_lbl.setText(f"CAM: {capture_txt}")
         self.vis_lbl.setText(f"MODEL: {vision_txt}")
         self.state_lbl.setText(out_txt)
-        out_color = self._theme.accent_light if active else self._theme.text_secondary
-        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {out_color};")
+        out_color = (
+            ("#171E19" if self._theme.is_brutal else "#0F172A")
+            if active
+            else self._theme.text_secondary
+        )
+        dot_color = "#10B981" if active else self._theme.text_secondary
+        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {dot_color};")
         self.state_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-family: '{ff}', 'Consolas', sans-serif;"
             f"font-size: 11px; font-weight: 700; color: {out_color};"
         )
 
@@ -256,8 +341,8 @@ class ToggleSwitch(QAbstractButton):
     def __init__(
         self,
         text: str = "",
-        accent_hex: str = "#FF5500",
-        is_dark: bool = True,
+        accent_hex: str = "#0F172A",
+        is_dark: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -265,6 +350,7 @@ class ToggleSwitch(QAbstractButton):
         self.setText(text)
         self._accent = QColor(accent_hex)
         self._is_dark = is_dark
+        self._is_brutal = False
         self._knob_pos = 0.0
         self._anim = QPropertyAnimation(self, b"knob_pos", self)
         self._anim.setDuration(160)
@@ -281,9 +367,10 @@ class ToggleSwitch(QAbstractButton):
 
     knob_pos = Property(float, _get_knob_pos, _set_knob_pos)
 
-    def set_theme_colors(self, accent_hex: str, is_dark: bool) -> None:
+    def set_theme_colors(self, accent_hex: str, is_dark: bool, is_brutal: bool = False) -> None:
         self._accent = QColor(accent_hex)
         self._is_dark = is_dark
+        self._is_brutal = is_brutal
         self.update()
 
     def setChecked(self, checked: bool) -> None:
@@ -307,29 +394,30 @@ class ToggleSwitch(QAbstractButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         track_w, track_h = 36.0, 20.0
         ty = (self.height() - track_h) / 2.0
-        track_rect = QRectF(0.0, ty, track_w, track_h)
+        track_rect = QRectF(1.0, ty, track_w, track_h)
 
-        off_bg = QColor("#2B313A") if self._is_dark else QColor("#CBD5E1")
+        off_bg = QColor("#B7C6C2") if self._is_brutal else QColor("#CBD5E1")
         bg = QColor(
             int(off_bg.red() + (self._accent.red() - off_bg.red()) * self._knob_pos),
             int(off_bg.green() + (self._accent.green() - off_bg.green()) * self._knob_pos),
             int(off_bg.blue() + (self._accent.blue() - off_bg.blue()) * self._knob_pos),
         )
-        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setPen(QPen(QColor("#000000"), 1.6) if self._is_brutal else Qt.PenStyle.NoPen)
         painter.setBrush(bg)
         painter.drawRoundedRect(track_rect, 10.0, 10.0)
 
-        knob_d = 14.0
-        kx = 3.0 + self._knob_pos * (track_w - knob_d - 6.0)
-        ky = ty + 3.0
+        knob_d = 13.0
+        kx = 4.0 + self._knob_pos * (track_w - knob_d - 6.0)
+        ky = ty + 3.5
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#FFFFFF"))
         painter.drawEllipse(QRectF(kx, ky, knob_d, knob_d))
 
         if self.text():
-            fg = QColor("#F2F4F7") if self._is_dark else QColor("#111315")
-            painter.setPen(fg)
-            font = QFont("Segoe UI", 9, QFont.Weight.Medium)
-            painter.setFont(font)
+            fonts = load_bundled_fonts()
+            ff = fonts["grotesk"] if self._is_brutal else fonts["inter"]
+            painter.setPen(QColor("#000000") if self._is_brutal else QColor("#0F172A"))
+            painter.setFont(QFont(ff, 9, QFont.Weight.DemiBold))
             painter.drawText(
                 QRectF(track_w + 10.0, 0.0, self.width() - track_w - 10.0, self.height()),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
@@ -338,7 +426,7 @@ class ToggleSwitch(QAbstractButton):
 
 
 class SectionCard(QFrame):
-    """Elevated card container with subtle 1px border and 12px radius."""
+    """Elevated card container for Preferences."""
 
     def __init__(
         self,
@@ -411,12 +499,13 @@ class CameraViewport(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
         clip = QPainterPath()
-        clip.addRoundedRect(rect, 9.0, 9.0)
+        r = 8.0 if self._theme.is_brutal else 12.0
+        clip.addRoundedRect(rect, r, r)
         painter.setClipPath(clip)
 
-        bg = QColor(self._theme.well_bg)
+        bg = QColor("#F4F4F5") if self._theme.is_brutal else QColor("#E2E8F0")
         painter.fillRect(rect, bg)
 
         if self._frame is not None and not self._frame.isNull():
@@ -429,8 +518,10 @@ class CameraViewport(QWidget):
                 dy = (self.height() - dh) / 2.0
                 painter.drawImage(QRectF(dx, dy, dw, dh), self._frame)
         else:
+            fonts = load_bundled_fonts()
+            ff = fonts["grotesk"] if self._theme.is_brutal else fonts["inter"]
             painter.setPen(QColor(self._theme.text_secondary))
-            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Medium))
+            painter.setFont(QFont(ff, 9, QFont.Weight.Medium))
             painter.drawText(
                 rect,
                 Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
@@ -438,5 +529,7 @@ class CameraViewport(QWidget):
             )
 
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(self._theme.well_border), 1.0))
-        painter.drawRoundedRect(rect, 9.0, 9.0)
+        bw = 2.0 if self._theme.is_brutal else 1.0
+        bd_col = QColor("#000000") if self._theme.is_brutal else QColor("#CBD5E1")
+        painter.setPen(QPen(bd_col, bw))
+        painter.drawRoundedRect(rect, r, r)

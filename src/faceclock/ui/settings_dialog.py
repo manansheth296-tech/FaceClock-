@@ -193,7 +193,7 @@ class SettingsView(QWidget):
         for lbl in self._muted_labels:
             lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary}; background: transparent;")
         for sw in self._toggles:
-            sw.set_theme_colors(t.accent_light, t.is_dark)
+            sw.set_theme_colors(t.accent_light, t.is_dark, t.is_brutal)
         self.calib_label.setStyleSheet(
             f"background-color: {t.btn_bg}; border: 1px solid {t.well_border}; border-radius: 3px;"
             "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
@@ -442,7 +442,7 @@ class SettingsView(QWidget):
         self.theme_combo = QComboBox()
         for name in THEMES.keys():
             self.theme_combo.addItem(name)
-        self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Midnight Glass")
+        self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Minimalist Editorial")
         theme_row.addWidget(theme_lbl)
         theme_row.addWidget(self.theme_combo, stretch=1)
         priv_lay.addLayout(theme_row)
@@ -723,7 +723,7 @@ class SettingsView(QWidget):
         self.pomo_chk.setChecked(False)
         self.pomo_work_spin.setValue(50)
         self.pomo_break_spin.setValue(10)
-        self.theme_combo.setCurrentText("Midnight Glass")
+        self.theme_combo.setCurrentText("Minimalist Editorial")
         self.minimize_mini_chk.setChecked(False)
         self.notify_chk.setChecked(True)
         self.streak_rem_chk.setChecked(True)

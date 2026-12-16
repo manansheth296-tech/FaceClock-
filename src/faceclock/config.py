@@ -126,7 +126,7 @@ class AppConfig:
     distraction_nudge_seconds: float = 15.0
 
     # UI & Notification preferences
-    theme: str = "Midnight Glass"
+    theme: str = "Minimalist Editorial"
     always_on_top_mini: bool = True
     minimize_to_mini_clock: bool = False
     enable_notifications: bool = True

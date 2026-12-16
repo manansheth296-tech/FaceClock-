@@ -34,11 +34,18 @@ from faceclock.config import AppConfig
 from faceclock.core.controller import StudyController, UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
 from faceclock.storage.database import StudySessionRecord
-from faceclock.ui.glass_theme import UITheme, build_studio_qss, enable_windows_acrylic, get_theme
+from faceclock.ui.glass_theme import UITheme, build_studio_qss, enable_windows_acrylic, get_theme, load_bundled_fonts
 from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
 from faceclock.ui.settings_dialog import SettingsView
-from faceclock.ui.widgets import AIPipelineStrip, CameraViewport, CockpitClockWidget, ToggleSwitch
+from faceclock.ui.widgets import (
+    AIPipelineStrip,
+    CameraViewport,
+    CockpitClockWidget,
+    StageCard,
+    StudioCanvas,
+    ToggleSwitch,
+)
 
 
 class _GlobalHotkeyFilter(QAbstractNativeEventFilter):
@@ -126,11 +133,11 @@ class MainWindow(QMainWindow):
             theme_name=controller.config.theme,
         )
 
-        root_widget = QWidget()
-        root_widget.setObjectName("studioRoot")
-        self.setCentralWidget(root_widget)
+        self.studio_root = StudioCanvas(self._theme)
+        self.studio_root.setObjectName("studioRoot")
+        self.setCentralWidget(self.studio_root)
 
-        shell = QVBoxLayout(root_widget)
+        shell = QVBoxLayout(self.studio_root)
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
 
@@ -297,10 +304,9 @@ class MainWindow(QMainWindow):
         root.setSpacing(16)
 
         # Hero Focus Stage (scales cleanly up to 1320px alongside the dock)
-        hero_card = QFrame()
-        hero_card.setObjectName("stageSurface")
-        hero_lay = QVBoxLayout(hero_card)
-        hero_lay.setContentsMargins(28, 20, 28, 22)
+        self.hero_card = StageCard(t)
+        hero_lay = QVBoxLayout(self.hero_card)
+        hero_lay.setContentsMargins(28, 20, 32, 24)
         hero_lay.setSpacing(14)
 
         # Top row inside stage: Status Pill + Context Selectors
@@ -414,16 +420,15 @@ class MainWindow(QMainWindow):
             f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
         )
         hero_lay.addWidget(self.stops_label)
-        root.addWidget(hero_card, stretch=3)
+        root.addWidget(self.hero_card, stretch=3)
 
         # Bottom Utility Dock: Recent Sessions (left) + Scalable Glitch-Free Camera Monitor (right)
         dock = QHBoxLayout()
         dock.setSpacing(16)
 
-        hist_card = QFrame()
-        hist_card.setObjectName("stageSurface")
-        hist_lay = QVBoxLayout(hist_card)
-        hist_lay.setContentsMargins(16, 12, 16, 12)
+        self.hist_card = StageCard(t)
+        hist_lay = QVBoxLayout(self.hist_card)
+        hist_lay.setContentsMargins(18, 14, 22, 16)
         hist_lay.setSpacing(8)
         hist_hdr = QHBoxLayout()
         self.hist_title = QLabel("RECENT SESSIONS")
@@ -445,15 +450,14 @@ class MainWindow(QMainWindow):
         self.sessions_list.setSpacing(6)
         self.sessions_list.setMinimumHeight(130)
         hist_lay.addWidget(self.sessions_list, stretch=1)
-        dock.addWidget(hist_card, stretch=6)
+        dock.addWidget(self.hist_card, stretch=6)
 
         # Scalable PiP Camera Monitor (scales with window on resize, never on frame arrival)
-        self.preview_card = QFrame()
-        self.preview_card.setObjectName("stageSurface")
+        self.preview_card = StageCard(t)
         self.preview_card.setMinimumWidth(290)
         self.preview_card.setMaximumWidth(500)
         prev_lay = QVBoxLayout(self.preview_card)
-        prev_lay.setContentsMargins(14, 12, 14, 10)
+        prev_lay.setContentsMargins(16, 14, 20, 14)
         prev_lay.setSpacing(8)
 
         prev_hdr = QHBoxLayout()
@@ -523,24 +527,31 @@ class MainWindow(QMainWindow):
 
     def _apply_ui_theme(self, theme_name: str) -> None:
         t = get_theme(theme_name)
+        fonts = load_bundled_fonts()
+        disp_ff = fonts["grotesk"] if t.is_brutal else fonts["serif"]
+        body_ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
         self._theme = t
         self.setStyleSheet(build_studio_qss(theme_name))
         enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
+        self.studio_root.set_theme(t)
+        self.hero_card.set_theme(t)
+        self.hist_card.set_theme(t)
+        self.preview_card.set_theme(t)
         self.mini_window.set_theme(theme_name)
         self.insights_view.apply_theme(theme_name)
         self.settings_view.apply_theme(theme_name)
         self.cockpit_clock.set_theme(t)
         self.pipeline_strip.set_theme(t)
-        disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
-        disabled_bg = "#121418" if t.is_dark else "#ECEFF3"
-        disabled_bd = "#1E2229" if t.is_dark else "#D8DDE6"
+        disabled_fg = "#6B7280" if t.is_brutal else "#94A3B8"
+        disabled_bg = "#E5E7EB" if t.is_brutal else "#E2E8F0"
+        disabled_bd = "#9CA3AF" if t.is_brutal else "#CBD5E1"
         self.start_btn.setStyleSheet(
             f"""
             QPushButton {{
                 background-color: {t.accent_dark};
                 color: {t.accent_btn_text};
-                border: none;
-                border-radius: 8px;
+                border: {t.border_width}px solid {t.accent_dark};
+                border-radius: {t.btn_radius}px;
                 font-weight: 700;
             }}
             QPushButton:hover {{
@@ -549,57 +560,63 @@ class MainWindow(QMainWindow):
             QPushButton:disabled {{
                 background-color: {disabled_bg};
                 color: {disabled_fg};
-                border: 1px solid {disabled_bd};
+                border: {t.border_width}px solid {disabled_bd};
             }}
             """
         )
-        self.preview_chk.set_theme_colors(t.accent_light, t.is_dark)
+        self.preview_chk.set_theme_colors(t.accent_dark, t.is_dark, t.is_brutal)
         self.brand_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; letter-spacing: 0.4px; color: {t.text_primary};"
+            f"font-family: '{disp_ff}', sans-serif; font-size: {18 if t.is_brutal else 22}px;"
+            f"font-weight: {800 if t.is_brutal else 400}; color: {t.text_primary};"
         )
         self.ver_badge.setStyleSheet(
-            f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 5px;"
-            "padding: 1px 6px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"background-color: {t.sage_bg}; color: {t.text_primary};"
+            f"border: {t.border_width}px solid {t.card_border}; border-radius: 6px;"
+            f"padding: 2px 7px; font-family: '{body_ff}', sans-serif;"
             "font-size: 9px; font-weight: 700;"
         )
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 7px;"
-            f"padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"background-color: {t.sage_bg if t.is_brutal else t.well_bg};"
+            f"border: {t.border_width}px solid {t.well_border};"
+            f"border-radius: {10 if t.is_brutal else 12}px;"
+            f"padding: 5px 12px; font-family: '{body_ff}', sans-serif;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_primary};"
         )
         self.prev_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+            f"font-family: '{body_ff}', sans-serif; font-size: 12px;"
+            f"font-weight: 700; color: {t.text_primary};"
         )
         self.hist_title.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
+            f"font-family: '{body_ff}', sans-serif; font-size: 12px;"
+            f"font-weight: 700; color: {t.text_primary};"
         )
         self.goal_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-family: '{body_ff}', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.session_count_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 10px; color: {t.text_secondary};"
+            f"font-family: '{body_ff}', sans-serif;"
+            f"font-size: 11px; color: {t.text_secondary};"
         )
         self.inline_telemetry.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-family: '{body_ff}', 'Consolas', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.rail_today_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
+            f"font-family: '{body_ff}', sans-serif;"
+            f"font-size: 11px; font-weight: 700; color: {t.text_primary};"
         )
         self.rail_streak_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-family: '{body_ff}', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.ai_label.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
+            f"font-family: '{body_ff}', sans-serif;"
+            f"font-size: 10px; font-weight: 700; color: {t.text_primary};"
         )
         self.priv_note_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 10px; color: {t.text_secondary};"
+            f"font-family: '{body_ff}', sans-serif;"
+            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
         )
         self.camera_viewport.set_theme(t)
         if self._recent_records:
@@ -787,28 +804,47 @@ class MainWindow(QMainWindow):
         else:
             self.pomo_badge.setVisible(False)
 
+        t = self._theme
+        fonts = load_bundled_fonts()
+        ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
         away_reason = snap.pause_reason or "Away"
-        badge_styles = {
-            StudyState.IDLE: ("STBY  //  READY", self._theme.well_bg, self._theme.text_secondary, self._theme.accent_light, "STBY"),
-            StudyState.STUDYING: ("REC  //  FOCUSED", "rgba(34,197,94,0.14)", "#22C55E", "#22C55E", "REC"),
-            StudyState.PAUSED_AWAY: (f"PAUSED  //  {away_reason.upper()}", self._theme.accent_tint_bg, self._theme.accent_light, self._theme.accent_light, "AWAY"),
-            StudyState.PAUSED_BLOCKED_APP: (
-                f"BLOCKED  //  {(snap.blocked_reason or 'DISTRACTION').upper()}",
-                "rgba(239,68,68,0.16)",
-                "#EF4444",
-                "#EF4444",
-                "BLK",
-            ),
-            StudyState.PAUSED_MANUAL: ("HOLD  //  MANUAL PAUSE", self._theme.well_bg, self._theme.text_secondary, self._theme.text_secondary, "HOLD"),
-        }
+        if t.is_brutal:
+            badge_styles = {
+                StudyState.IDLE: ("STBY · READY", t.sage_bg, "#000000", "#000000", "STBY"),
+                StudyState.STUDYING: ("STUDYING · ON TASK", t.sage_bg, "#000000", "#000000", "REC"),
+                StudyState.PAUSED_AWAY: (f"PAUSED · {away_reason.upper()}", "#FFE17C", "#000000", "#000000", "AWAY"),
+                StudyState.PAUSED_BLOCKED_APP: (
+                    f"BLOCKED · {(snap.blocked_reason or 'DISTRACTION').upper()}",
+                    "#FCA5A5",
+                    "#000000",
+                    "#000000",
+                    "BLK",
+                ),
+                StudyState.PAUSED_MANUAL: ("HOLD · MANUAL PAUSE", "#F4F4F5", "#000000", "#000000", "HOLD"),
+            }
+            bd_col = "#000000"
+        else:
+            badge_styles = {
+                StudyState.IDLE: ("STBY · READY", t.well_bg, t.text_secondary, t.accent_light, "STBY"),
+                StudyState.STUDYING: ("STUDYING · ON TASK", "#ECFDF5", "#047857", "#0F172A", "REC"),
+                StudyState.PAUSED_AWAY: (f"PAUSED · {away_reason.upper()}", "#FFFBEB", "#B45309", "#0F172A", "AWAY"),
+                StudyState.PAUSED_BLOCKED_APP: (
+                    f"BLOCKED · {(snap.blocked_reason or 'DISTRACTION').upper()}",
+                    "#FEF2F2",
+                    "#B91C1C",
+                    "#0F172A",
+                    "BLK",
+                ),
+                StudyState.PAUSED_MANUAL: ("HOLD · MANUAL PAUSE", t.well_bg, t.text_secondary, t.text_secondary, "HOLD"),
+            }
+            bd_col = ""
         text, bg, fg, accent_hex, code = badge_styles[snap.state]
         self.status_badge.setText(text)
         self.status_badge.setToolTip(snap.ai_status)
         self.status_badge.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; border: 1px solid {fg};"
-            "border-radius: 2px; padding: 3px 9px;"
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            "font-weight: 700; font-size: 10px;"
+            f"background-color: {bg}; color: {fg}; border: {t.border_width}px solid {bd_col or fg};"
+            f"border-radius: {8 if t.is_brutal else 12}px; padding: 4px 10px;"
+            f"font-family: '{ff}', sans-serif; font-weight: 700; font-size: 10px;"
         )
         self.cockpit_clock.set_state_display(
             format_duration(snap.active_seconds),

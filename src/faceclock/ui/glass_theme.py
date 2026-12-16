@@ -1,16 +1,59 @@
-"""Cockpit Instrument Design System: flat matte tokens, QSS, and 2px/4px geometry."""
+"""Dual-theme Design System: Minimalist Editorial (default) & Neo-Brutalist."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+import sys
+
+from PySide6.QtGui import QFontDatabase
+
+_FONTS_LOADED = False
+_FONT_FAMILIES: dict[str, str] = {
+    "serif": "Georgia",
+    "inter": "Segoe UI",
+    "grotesk": "Segoe UI",
+}
+
+
+def load_bundled_fonts() -> dict[str, str]:
+    """Load bundled TTF fonts into Qt once and return resolved family names."""
+    global _FONTS_LOADED
+    if _FONTS_LOADED:
+        return _FONT_FAMILIES
+    _FONTS_LOADED = True
+
+    meipass = getattr(sys, "_MEIPASS", None)
+    fonts_dir = (
+        Path(meipass) / "assets" / "fonts"
+        if meipass
+        else Path(__file__).resolve().parents[3] / "assets" / "fonts"
+    )
+    mapping = {
+        "serif": ("InstrumentSerif-Regular.ttf", "Georgia"),
+        "inter": ("Inter-Variable.ttf", "Segoe UI"),
+        "grotesk": ("SpaceGrotesk-Variable.ttf", "Segoe UI"),
+    }
+    for key, (filename, fallback) in mapping.items():
+        path = fonts_dir / filename
+        if path.exists():
+            font_id = QFontDatabase.addApplicationFont(str(path))
+            if font_id >= 0:
+                families = QFontDatabase.applicationFontFamilies(font_id)
+                if families:
+                    _FONT_FAMILIES[key] = families[0]
+                    continue
+        _FONT_FAMILIES[key] = fallback
+    return _FONT_FAMILIES
 
 
 @dataclass(frozen=True)
 class UITheme:
-    """Flat, high-contrast instrument palette (no gradients, no glassmorphism, no purple)."""
+    """Theme token set shared across Studio, Insights, Preferences, and Mini HUD."""
 
     name: str
     is_dark: bool
+    is_brutal: bool
     win_bg: str
     bg_grad_0: str
     bg_grad_1: str
@@ -36,166 +79,104 @@ class UITheme:
     accent_tint_bg: str
     accent_tint_border: str
     accent_btn_text: str
+    sage_bg: str
+    charcoal_bg: str
+    card_radius: int
+    btn_radius: int
+    border_width: int
+    shadow_offset: int
+    display_font: str
+    body_font: str
 
 
 THEMES: dict[str, UITheme] = {
-    "Midnight Glass": UITheme(
-        name="Midnight Glass",
-        is_dark=True,
-        win_bg="#0E1012",
-        bg_grad_0="#0E1012",
-        bg_grad_1="#0E1012",
-        bg_grad_2="#0E1012",
-        rail_bg="#121418",
-        rail_border="#262B33",
-        nav_active_bg="rgba(255, 85, 0, 0.14)",
-        card_top="#15181C",
-        card_bot="#15181C",
-        card_border="#262B33",
-        well_bg="#1B1F24",
-        well_border="#262B33",
-        text_primary="#F2F4F7",
-        text_secondary="#8B949E",
-        btn_bg="#1B1F24",
-        btn_hover="#252A31",
-        btn_border="#363D48",
-        accent_light="#FF5500",
-        accent_dark="#FF5500",
-        accent_hover_light="#FF6E26",
-        accent_hover_dark="#FF6E26",
-        accent_border="#FF5500",
-        accent_tint_bg="rgba(255, 85, 0, 0.14)",
-        accent_tint_border="rgba(255, 85, 0, 0.45)",
-        accent_btn_text="#0E1012",
-    ),
-    "Aurora Forest": UITheme(
-        name="Aurora Forest",
-        is_dark=True,
-        win_bg="#0B0F0D",
-        bg_grad_0="#0B0F0D",
-        bg_grad_1="#0B0F0D",
-        bg_grad_2="#0B0F0D",
-        rail_bg="#101512",
-        rail_border="#222D27",
-        nav_active_bg="rgba(16, 185, 129, 0.14)",
-        card_top="#131916",
-        card_bot="#131916",
-        card_border="#222D27",
-        well_bg="#19211D",
-        well_border="#222D27",
-        text_primary="#EEF2F0",
-        text_secondary="#86998F",
-        btn_bg="#19211D",
-        btn_hover="#222D27",
-        btn_border="#314138",
-        accent_light="#10B981",
-        accent_dark="#10B981",
-        accent_hover_light="#34D399",
-        accent_hover_dark="#34D399",
-        accent_border="#10B981",
-        accent_tint_bg="rgba(16, 185, 129, 0.14)",
-        accent_tint_border="rgba(16, 185, 129, 0.45)",
-        accent_btn_text="#0B0F0D",
-    ),
-    "Warm Espresso": UITheme(
-        name="Warm Espresso",
-        is_dark=True,
-        win_bg="#12100E",
-        bg_grad_0="#12100E",
-        bg_grad_1="#12100E",
-        bg_grad_2="#12100E",
-        rail_bg="#171412",
-        rail_border="#2C2621",
-        nav_active_bg="rgba(245, 158, 11, 0.14)",
-        card_top="#1B1815",
-        card_bot="#1B1815",
-        card_border="#2C2621",
-        well_bg="#231F1B",
-        well_border="#2C2621",
-        text_primary="#F4F1ED",
-        text_secondary="#A69B8F",
-        btn_bg="#231F1B",
-        btn_hover="#2E2924",
-        btn_border="#3F3730",
-        accent_light="#F59E0B",
-        accent_dark="#F59E0B",
-        accent_hover_light="#FBBF24",
-        accent_hover_dark="#FBBF24",
-        accent_border="#F59E0B",
-        accent_tint_bg="rgba(245, 158, 11, 0.14)",
-        accent_tint_border="rgba(245, 158, 11, 0.45)",
-        accent_btn_text="#12100E",
-    ),
-    "Nordic Frost (Light)": UITheme(
-        name="Nordic Frost (Light)",
+    "Minimalist Editorial": UITheme(
+        name="Minimalist Editorial",
         is_dark=False,
-        win_bg="#F1F3F5",
-        bg_grad_0="#F1F3F5",
-        bg_grad_1="#F1F3F5",
-        bg_grad_2="#F1F3F5",
-        rail_bg="#E8EBEE",
-        rail_border="#D0D5DD",
-        nav_active_bg="rgba(255, 85, 0, 0.12)",
+        is_brutal=False,
+        win_bg="#EEF2F6",
+        bg_grad_0="#F7F9FC",
+        bg_grad_1="#EEF2F6",
+        bg_grad_2="#E3EBF2",
+        rail_bg="#FFFFFF",
+        rail_border="#E2E8F0",
+        nav_active_bg="#0F172A",
+        card_top="#FFFFFF",
+        card_bot="#F8FAFC",
+        card_border="#E2E8F0",
+        well_bg="#F1F5F9",
+        well_border="#CBD5E1",
+        text_primary="#0F172A",
+        text_secondary="#475569",
+        btn_bg="#FFFFFF",
+        btn_hover="#F1F5F9",
+        btn_border="#CBD5E1",
+        accent_light="#0F172A",
+        accent_dark="#000000",
+        accent_hover_light="#1E293B",
+        accent_hover_dark="#1E293B",
+        accent_border="#0F172A",
+        accent_tint_bg="rgba(15, 23, 42, 0.08)",
+        accent_tint_border="rgba(15, 23, 42, 0.25)",
+        accent_btn_text="#FFFFFF",
+        sage_bg="#E2E8F0",
+        charcoal_bg="#0F172A",
+        card_radius=18,
+        btn_radius=18,
+        border_width=1,
+        shadow_offset=0,
+        display_font="Instrument Serif",
+        body_font="Inter",
+    ),
+    "Neo-Brutalist": UITheme(
+        name="Neo-Brutalist",
+        is_dark=False,
+        is_brutal=True,
+        win_bg="#FFE17C",
+        bg_grad_0="#FFE17C",
+        bg_grad_1="#FFE17C",
+        bg_grad_2="#FFE17C",
+        rail_bg="#FFE17C",
+        rail_border="#000000",
+        nav_active_bg="#171E19",
         card_top="#FFFFFF",
         card_bot="#FFFFFF",
-        card_border="#D0D5DD",
-        well_bg="#F6F7F9",
-        well_border="#D0D5DD",
-        text_primary="#111315",
-        text_secondary="#5A6370",
-        btn_bg="#F6F7F9",
-        btn_hover="#E8EBEE",
-        btn_border="#C4CAD4",
-        accent_light="#FF5500",
-        accent_dark="#FF5500",
-        accent_hover_light="#E04B00",
-        accent_hover_dark="#E04B00",
-        accent_border="#FF5500",
-        accent_tint_bg="rgba(255, 85, 0, 0.10)",
-        accent_tint_border="rgba(255, 85, 0, 0.40)",
+        card_border="#000000",
+        well_bg="#F4F4F5",
+        well_border="#000000",
+        text_primary="#000000",
+        text_secondary="#171E19",
+        btn_bg="#FFFFFF",
+        btn_hover="#FFE17C",
+        btn_border="#000000",
+        accent_light="#171E19",
+        accent_dark="#000000",
+        accent_hover_light="#171E19",
+        accent_hover_dark="#171E19",
+        accent_border="#000000",
+        accent_tint_bg="#B7C6C2",
+        accent_tint_border="#000000",
         accent_btn_text="#FFFFFF",
-    ),
-    "Obsidian Rose": UITheme(
-        name="Obsidian Rose",
-        is_dark=True,
-        win_bg="#100F10",
-        bg_grad_0="#100F10",
-        bg_grad_1="#100F10",
-        bg_grad_2="#100F10",
-        rail_bg="#151315",
-        rail_border="#2B2629",
-        nav_active_bg="rgba(244, 63, 94, 0.14)",
-        card_top="#191618",
-        card_bot="#191618",
-        card_border="#2B2629",
-        well_bg="#211D20",
-        well_border="#2B2629",
-        text_primary="#F5F2F3",
-        text_secondary="#9C8F94",
-        btn_bg="#211D20",
-        btn_hover="#2B262A",
-        btn_border="#3E363B",
-        accent_light="#F43F5E",
-        accent_dark="#F43F5E",
-        accent_hover_light="#FB7185",
-        accent_hover_dark="#FB7185",
-        accent_border="#F43F5E",
-        accent_tint_bg="rgba(244, 63, 94, 0.14)",
-        accent_tint_border="rgba(244, 63, 94, 0.45)",
-        accent_btn_text="#FFFFFF",
+        sage_bg="#B7C6C2",
+        charcoal_bg="#171E19",
+        card_radius=12,
+        btn_radius=10,
+        border_width=2,
+        shadow_offset=6,
+        display_font="Space Grotesk",
+        body_font="Space Grotesk",
     ),
 }
 
 
 def get_theme(name: str) -> UITheme:
-    """Return the selected UITheme, defaulting to Midnight Glass."""
-    return THEMES.get(name, THEMES["Midnight Glass"])
+    """Return the selected UITheme, defaulting to Minimalist Editorial."""
+    return THEMES.get(name, THEMES["Minimalist Editorial"])
 
 
-def enable_windows_acrylic(hwnd: int, is_dark: bool = True) -> None:
-    """Set Windows 11 dark/light titlebar attribute only (no glassmorphism blur)."""
+def enable_windows_acrylic(hwnd: int, is_dark: bool = False) -> None:
+    """Set Windows 11 dark/light titlebar attribute."""
     import ctypes
-    import sys
 
     if sys.platform != "win32" or not hwnd:
         return
@@ -208,61 +189,76 @@ def enable_windows_acrylic(hwnd: int, is_dark: bool = True) -> None:
 
 
 def build_studio_qss(theme_name: str) -> str:
-    """Build the refined modern Focus Studio stylesheet."""
+    """Build stylesheet for Minimalist Editorial or Neo-Brutalist theme."""
+    fonts = load_bundled_fonts()
     t = get_theme(theme_name)
-    disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
-    disabled_bg = "#14171C" if t.is_dark else "#ECEFF3"
-    disabled_bd = "#1F242C" if t.is_dark else "#D8DDE6"
-    pressed_bg = "#1F242C" if t.is_dark else "#DCE1E8"
+    body_ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
+    bw = t.border_width
+    br = t.btn_radius
+    cr = t.card_radius
+
+    if t.is_brutal:
+        seg_bg = "#FFFFFF"
+        seg_active_bg = "#171E19"
+        seg_active_fg = "#FFE17C"
+        tab_active_bg = "#171E19"
+        tab_active_fg = "#FFE17C"
+        disabled_bg = "#E5E7EB"
+        disabled_fg = "#6B7280"
+        disabled_bd = "#9CA3AF"
+        header_bd = "2px solid #000000"
+    else:
+        seg_bg = "#E2E8F0"
+        seg_active_bg = "#000000"
+        seg_active_fg = "#FFFFFF"
+        tab_active_bg = "#0F172A"
+        tab_active_fg = "#FFFFFF"
+        disabled_bg = "#E2E8F0"
+        disabled_fg = "#94A3B8"
+        disabled_bd = "#CBD5E1"
+        header_bd = "1px solid #E2E8F0"
+
     return f"""
 QMainWindow, QDialog {{
     background-color: {t.win_bg};
     color: {t.text_primary};
-    font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
-}}
-QWidget#studioRoot {{
-    background-color: {t.win_bg};
-}}
-QFrame#navRail {{
-    background-color: {t.rail_bg};
-    border-right: 1px solid {t.rail_border};
+    font-family: '{body_ff}', 'Segoe UI', sans-serif;
 }}
 QFrame#topHeader {{
     background-color: {t.rail_bg};
-    border-bottom: 1px solid {t.rail_border};
+    border-bottom: {header_bd};
 }}
 QFrame#segmentedBar {{
-    background-color: {t.well_bg};
-    border: 1px solid {t.card_border};
-    border-radius: 10px;
+    background-color: {seg_bg};
+    border: {bw}px solid {t.card_border};
+    border-radius: {12 if t.is_brutal else 20}px;
 }}
 QPushButton#segBtn {{
     background: transparent;
     border: none;
-    border-radius: 7px;
-    padding: 6px 18px;
+    border-radius: {8 if t.is_brutal else 16}px;
+    padding: 6px 20px;
     color: {t.text_secondary};
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: {700 if t.is_brutal else 500};
 }}
 QPushButton#segBtn:hover {{
     color: {t.text_primary};
 }}
 QPushButton#segBtn[active="true"] {{
-    background-color: {t.card_top};
-    color: {t.accent_light};
-    border: 1px solid {t.accent_tint_border};
+    background-color: {seg_active_bg};
+    color: {seg_active_fg};
     font-weight: 700;
 }}
-QFrame#stageSurface, QFrame#sectionCard {{
+QFrame#sectionCard {{
     background-color: {t.card_top};
-    border: 1px solid {t.card_border};
-    border-radius: 12px;
+    border: {bw}px solid {t.card_border};
+    border-radius: {cr}px;
 }}
 QFrame#glassWell {{
     background-color: {t.well_bg};
-    border: 1px solid {t.well_border};
-    border-radius: 8px;
+    border: {bw}px solid {t.well_border};
+    border-radius: {10 if t.is_brutal else 12}px;
 }}
 QLabel {{
     color: {t.text_primary};
@@ -272,29 +268,26 @@ QLabel {{
 QPushButton {{
     background-color: {t.btn_bg};
     color: {t.text_primary};
-    border: 1px solid {t.btn_border};
-    border-radius: 8px;
-    padding: 7px 14px;
+    border: {bw}px solid {t.btn_border};
+    border-radius: {br}px;
+    padding: 8px 16px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: {700 if t.is_brutal else 600};
 }}
 QPushButton:hover {{
     background-color: {t.btn_hover};
-    border-color: {t.accent_tint_border};
-}}
-QPushButton:pressed {{
-    background-color: {pressed_bg};
+    border-color: {t.accent_border};
 }}
 QPushButton:disabled {{
     color: {disabled_fg};
     background-color: {disabled_bg};
-    border-color: {disabled_bd};
+    border: {bw}px solid {disabled_bd};
 }}
 QPushButton#primaryBtn {{
     background-color: {t.accent_dark};
     color: {t.accent_btn_text};
-    border: none;
-    border-radius: 8px;
+    border: {bw}px solid {t.accent_dark};
+    border-radius: {br}px;
     font-weight: 700;
 }}
 QPushButton#primaryBtn:hover {{
@@ -303,34 +296,14 @@ QPushButton#primaryBtn:hover {{
 QPushButton#primaryBtn:disabled {{
     color: {disabled_fg};
     background-color: {disabled_bg};
-    border: 1px solid {disabled_bd};
-}}
-QPushButton#navBtn {{
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 9px 12px;
-    text-align: left;
-    color: {t.text_secondary};
-    font-size: 13px;
-    font-weight: 600;
-}}
-QPushButton#navBtn:hover {{
-    background-color: {t.btn_bg};
-    color: {t.text_primary};
-}}
-QPushButton#navBtn[active="true"] {{
-    background-color: {t.nav_active_bg};
-    color: {t.accent_light};
-    border: 1px solid {t.accent_tint_border};
-    font-weight: 700;
+    border: {bw}px solid {disabled_bd};
 }}
 QPushButton#recoveryBtn {{
-    background-color: {t.accent_tint_bg};
-    color: {t.accent_light};
-    border: 1px solid {t.accent_tint_border};
-    border-radius: 7px;
-    padding: 5px 11px;
+    background-color: {t.sage_bg};
+    color: {t.text_primary};
+    border: {bw}px solid {t.card_border};
+    border-radius: {br}px;
+    padding: 5px 12px;
     font-size: 11px;
     font-weight: 700;
 }}
@@ -339,26 +312,27 @@ QPushButton#recoveryBtn:hover {{
     color: {t.accent_btn_text};
 }}
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
-    background-color: {t.well_bg};
+    background-color: #FFFFFF;
     color: {t.text_primary};
-    border: 1px solid {t.card_border};
-    border-radius: 8px;
+    border: {bw}px solid {t.card_border};
+    border-radius: {10 if t.is_brutal else 12}px;
     padding: 6px 10px;
     font-size: 12px;
+    font-weight: {600 if t.is_brutal else 500};
 }}
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTextEdit:focus {{
-    border-color: {t.accent_light};
+    border-color: {t.accent_dark};
 }}
 QComboBox::drop-down {{
     border: none;
-    width: 22px;
+    width: 24px;
 }}
 QComboBox QAbstractItemView {{
-    background-color: {t.card_top};
+    background-color: #FFFFFF;
     color: {t.text_primary};
     selection-background-color: {t.accent_dark};
     selection-color: {t.accent_btn_text};
-    border: 1px solid {t.card_border};
+    border: {bw}px solid {t.card_border};
     border-radius: 8px;
     padding: 4px;
 }}
@@ -367,30 +341,20 @@ QTabWidget::pane {{
     border: none;
 }}
 QTabBar::tab {{
-    background-color: {t.btn_bg};
+    background-color: #FFFFFF;
     color: {t.text_secondary};
-    padding: 8px 16px;
-    border-radius: 8px;
+    padding: 8px 18px;
+    border-radius: {br}px;
     margin-right: 6px;
     font-size: 12px;
     font-weight: 600;
-    border: 1px solid {t.card_border};
+    border: {bw}px solid {t.card_border};
 }}
 QTabBar::tab:selected {{
-    background-color: {t.nav_active_bg};
-    color: {t.accent_light};
-    border: 1px solid {t.accent_tint_border};
+    background-color: {tab_active_bg};
+    color: {tab_active_fg};
+    border: {bw}px solid {t.accent_dark};
     font-weight: 700;
-}}
-QProgressBar {{
-    background-color: {t.well_bg};
-    border: 1px solid {t.well_border};
-    border-radius: 4px;
-    height: 6px;
-}}
-QProgressBar::chunk {{
-    background-color: {t.accent_light};
-    border-radius: 3px;
 }}
 QListWidget {{
     background-color: transparent;
@@ -410,23 +374,6 @@ QScrollBar::handle:vertical {{
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
     height: 0px;
-}}
-QSlider::groove:horizontal {{
-    height: 4px;
-    background: {t.well_border};
-    border-radius: 2px;
-}}
-QSlider::sub-page:horizontal {{
-    background: {t.accent_light};
-    border-radius: 2px;
-}}
-QSlider::handle:horizontal {{
-    background: {t.text_primary};
-    border: 2px solid {t.accent_light};
-    width: 12px;
-    height: 12px;
-    margin: -5px 0;
-    border-radius: 6px;
 }}
 """
 

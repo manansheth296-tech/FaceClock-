@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
-from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme
+from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme, load_bundled_fonts
 
 
 def _format_short_hm(seconds: float) -> str:
@@ -34,7 +34,7 @@ class MiniClockWindow(QWidget):
     add_time_back_requested = Signal()
     allow_session_requested = Signal()
 
-    def __init__(self, always_on_top: bool = True, theme_name: str = "Midnight Glass") -> None:
+    def __init__(self, always_on_top: bool = True, theme_name: str = "Minimalist Editorial") -> None:
         super().__init__()
         self.setWindowTitle("FaceClock Mini")
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window
@@ -108,25 +108,30 @@ class MiniClockWindow(QWidget):
 
     def _apply_card_style(self, border_color: str) -> None:
         t = self._theme
-        disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
+        fonts = load_bundled_fonts()
+        body_ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
+        disp_ff = fonts["grotesk"] if t.is_brutal else fonts["serif"]
+        disabled_fg = "#6B7280" if t.is_brutal else "#94A3B8"
+        card_bg = "#FFE17C" if t.is_brutal else t.card_top
+        bw = t.border_width
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
-                background-color: {t.card_top};
-                border: 1px solid {border_color};
-                border-radius: 4px;
+                background-color: {card_bg};
+                border: {bw}px solid {border_color};
+                border-radius: {t.card_radius}px;
             }}
             QLabel {{
                 background: transparent;
                 border: none;
                 color: {t.text_primary};
-                font-family: 'Bahnschrift', 'Segoe UI', sans-serif;
+                font-family: '{body_ff}', 'Segoe UI', sans-serif;
             }}
             QPushButton {{
                 background-color: {t.btn_bg};
                 color: {t.text_primary};
-                border: 1px solid {t.btn_border};
-                border-radius: 3px;
+                border: {bw}px solid {t.btn_border};
+                border-radius: {t.btn_radius}px;
                 padding: 3px 8px;
                 font-size: 11px;
                 font-weight: 600;
@@ -140,7 +145,7 @@ class MiniClockWindow(QWidget):
             QPushButton#miniPrimaryBtn {{
                 background-color: {t.accent_dark};
                 color: {t.accent_btn_text};
-                border: 1px solid {t.accent_dark};
+                border: {bw}px solid {t.accent_dark};
                 font-weight: 700;
             }}
             QPushButton#miniPrimaryBtn:hover {{
@@ -149,11 +154,11 @@ class MiniClockWindow(QWidget):
             """
         )
         self.time_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 24px; font-weight: 700; color: {t.text_primary};"
+            f"font-family: '{disp_ff}', 'Georgia', serif;"
+            f"font-size: {24 if t.is_brutal else 28}px; font-weight: {800 if t.is_brutal else 400}; color: {t.text_primary};"
         )
         self.today_pill.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"font-family: '{body_ff}', sans-serif;"
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
         )
 
