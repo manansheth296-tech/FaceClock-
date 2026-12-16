@@ -75,15 +75,10 @@ class AppConfig:
 
     # AI presence & attention settings
     detection_mode: str = "landmarker"  # "landmarker" or "presence_only"
-    camera_source_mode: str = "usb"  # "usb", "ip_stream", or "phone_cam"
+    camera_source_mode: str = "usb"  # "usb" or "ip_stream"
     ip_camera_url: str = ""
     camera_index: int = 1
     backup_camera_index: int = 0
-    enable_dual_camera: bool = False
-    secondary_camera_source: str = "phone_cam"  # "usb", "ip_stream", or "phone_cam"
-    secondary_camera_index: int = 0
-    secondary_ip_camera_url: str = ""
-    phone_cam_port: int = 8765
     camera_connect_timeout_seconds: float = 5.0
     poll_interval_seconds: float = 0.1
     preview_fps: int = 28
@@ -105,22 +100,8 @@ class AppConfig:
     enable_eye_wakeup_alarm: bool = True
     eye_closed_alarm_seconds: float = 20.0
 
-    # Dedicated fast YOLO phone detector & Pose desk-presence fallback
-    enable_phone_detector: bool = True
-    phone_confidence_threshold: float = 0.28
+    # Pose desk-presence fallback (runs only when face is not visible)
     enable_pose_fallback: bool = True
-
-    # Optional local GPU VLM check (e.g. Ollama moondream on RTX 3050)
-    enable_vlm_check: bool = False
-    vlm_model: str = "moondream"
-    vlm_endpoint: str = "http://localhost:11434/api/generate"
-    vlm_interval_seconds: float = 5.0
-
-    # Study Snapshot Audit (privacy-first: off by default, pause-only opt-in)
-    enable_study_snapshots: bool = False
-    pause_only_snapshots: bool = False
-    snapshot_interval_seconds: float = 120.0
-    snapshot_retention_days: int = 7
 
     # Focus goals, Streak, Pomodoro & Subjects
     daily_goal_minutes: int = 120

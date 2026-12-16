@@ -1,11 +1,12 @@
-"""Cockpit Instrument Focus Studio shell (asymmetric layout, Ctrl+K palette, zero gradients)."""
+"""Cockpit Instrument Focus Studio shell (V4 streamlined, zero gradients)."""
 
 from __future__ import annotations
 
 import ctypes
-from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 import sys
+import winsound
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QByteArray, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QImage, QKeySequence, QPixmap, QShortcut, QShowEvent
@@ -29,14 +30,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from faceclock.audio.ambient_mixer import AmbientMixer
 from faceclock.config import AppConfig
 from faceclock.core.controller import StudyController, UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
 from faceclock.storage.database import StudySessionRecord
-from faceclock.ui.ambient_view import AmbientView
-from faceclock.ui.command_palette import CommandPaletteDialog, PaletteCommand
-from faceclock.ui.glass_theme import THEMES, UITheme, build_studio_qss, enable_windows_acrylic, get_theme
+from faceclock.ui.glass_theme import UITheme, build_studio_qss, enable_windows_acrylic, get_theme
 from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
 from faceclock.ui.settings_dialog import SettingsView
@@ -145,21 +143,16 @@ class MainWindow(QMainWindow):
         content_lay.setSpacing(10)
 
         self.stack = QStackedWidget()
-        self.ambient_mixer = AmbientMixer(self)
         self.studio_page = self._build_studio_page()
-        self.ambient_view = AmbientView(self.ambient_mixer, controller.config.theme, self)
         self.insights_view = InsightsView(self.controller)
         self.settings_view = SettingsView(
             self.controller.config,
             embedded=True,
-            phone_cam_server=self.controller.phone_cam_server,
         )
         self.settings_view.config_saved.connect(self._on_embedded_settings_saved)
         self.settings_view.calibration_requested.connect(self._open_calibration_wizard)
-        self.settings_view.guide_requested.connect(self._open_camera_guide)
 
         self.stack.addWidget(self.studio_page)
-        self.stack.addWidget(self.ambient_view)
         self.stack.addWidget(self.insights_view)
         self.stack.addWidget(self.settings_view)
         content_lay.addWidget(self.stack, stretch=1)
@@ -175,13 +168,10 @@ class MainWindow(QMainWindow):
 
         self.controller.snapshot_changed.connect(self._on_snapshot)
         self.controller.preview_frame_ready.connect(self._on_preview_frame)
-        self.controller.secondary_preview_frame_ready.connect(self._on_secondary_preview_frame)
         self.controller.sessions_changed.connect(self._on_sessions_changed)
         self.controller.calibration_updated.connect(self.settings_view.update_calibration)
         self.controller.pomodoro_alert.connect(self._show_tray_alert)
         self.controller.distraction_nudge.connect(self._show_tray_alert)
-        self.controller.ollama_status_changed.connect(self._on_ollama_status)
-        self.controller.target_stop_reached.connect(self._show_tray_alert)
         self.controller.eye_wakeup_triggered.connect(self._on_eye_wakeup)
 
         self._setup_tray()
@@ -207,7 +197,7 @@ class MainWindow(QMainWindow):
         self.brand_lbl.setStyleSheet(
             f"font-size: 16px; font-weight: 800; letter-spacing: 1px; color: {t.text_primary};"
         )
-        self.ver_badge = QLabel("INST-03")
+        self.ver_badge = QLabel("V4.0")
         self.ver_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
             f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
@@ -221,18 +211,13 @@ class MainWindow(QMainWindow):
         lay.addSpacing(10)
 
         for idx, label in enumerate(
-            ("[1]  Studio", "[2]  Ambient", "[3]  Insights", "[4]  Preferences")
+            ("[1]  Studio", "[2]  Insights", "[3]  Preferences")
         ):
             btn = QPushButton(label)
             btn.setObjectName("navBtn")
             btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
             self._nav_buttons.append(btn)
             lay.addWidget(btn)
-
-        lay.addSpacing(8)
-        self.cmd_btn = QPushButton("Command Palette  Ctrl+K")
-        self.cmd_btn.clicked.connect(self._open_command_palette)
-        lay.addWidget(self.cmd_btn)
 
         lay.addStretch()
 
@@ -254,20 +239,6 @@ class MainWindow(QMainWindow):
         s_lay.addWidget(self.rail_today_lbl)
         s_lay.addWidget(self.rail_streak_lbl)
         lay.addWidget(summary_well)
-
-        theme_lbl = QLabel("CHASSIS THEME")
-        theme_lbl.setStyleSheet(
-            f"font-size: 10px; font-weight: 700; letter-spacing: 0.6px; color: {t.text_secondary};"
-        )
-        self.quick_theme_combo = QComboBox()
-        for name in THEMES.keys():
-            self.quick_theme_combo.addItem(name)
-        self.quick_theme_combo.setCurrentText(
-            self.controller.config.theme if self.controller.config.theme in THEMES else "Midnight Glass"
-        )
-        self.quick_theme_combo.currentTextChanged.connect(self._on_quick_theme_changed)
-        lay.addWidget(theme_lbl)
-        lay.addWidget(self.quick_theme_combo)
 
         self.mini_btn = QPushButton("Pop-out Mini  Ctrl+M")
         self.mini_btn.clicked.connect(self._switch_to_mini)
@@ -313,15 +284,11 @@ class MainWindow(QMainWindow):
             "font-size: 10px; font-weight: 700;"
         )
 
-        self.ollama_badge = QLabel("VLM: OFF")
-        self.ollama_badge.setVisible(False)
-
         top_bar.addWidget(self.studio_heading)
         top_bar.addStretch()
         top_bar.addWidget(self.subject_combo)
         top_bar.addWidget(self.profile_badge)
         top_bar.addWidget(self.pomo_badge)
-        top_bar.addWidget(self.ollama_badge)
         root.addLayout(top_bar)
 
         # Asymmetric 6 : 4 Cockpit Split
@@ -463,20 +430,14 @@ class MainWindow(QMainWindow):
         self.prev_title.setStyleSheet(
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
         )
-        self.guide_btn = QPushButton("Phone / Dual Guide")
-        self.guide_btn.setFixedHeight(24)
-        self.guide_btn.clicked.connect(self._open_camera_guide)
         self.preview_chk = ToggleSwitch("Preview", accent_hex=t.accent_light, is_dark=t.is_dark)
         self.preview_chk.setChecked(self.controller.config.show_camera_preview)
         self.preview_chk.toggled.connect(self._on_preview_toggled)
         prev_hdr.addWidget(self.prev_title)
         prev_hdr.addStretch()
-        prev_hdr.addWidget(self.guide_btn)
         prev_hdr.addWidget(self.preview_chk)
         prev_lay.addLayout(prev_hdr)
 
-        prev_split = QHBoxLayout()
-        prev_split.setSpacing(8)
         self.preview_label = QLabel("CAM 1  //  STANDBY\nPress Start Study to initialize optical sensor")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(320)
@@ -486,19 +447,7 @@ class MainWindow(QMainWindow):
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
-        self.secondary_preview_label = QLabel("CAM 2  //  DUAL")
-        self.secondary_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.secondary_preview_label.setMinimumHeight(320)
-        self.secondary_preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.secondary_preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
-        )
-        self.secondary_preview_label.setVisible(self.controller.config.enable_dual_camera)
-        prev_split.addWidget(self.preview_label, stretch=1)
-        prev_split.addWidget(self.secondary_preview_label, stretch=1)
-        prev_lay.addLayout(prev_split, stretch=1)
+        prev_lay.addWidget(self.preview_label, stretch=1)
 
         prev_foot = QHBoxLayout()
         self.ai_label = QLabel("Sensor idle")
@@ -530,58 +479,19 @@ class MainWindow(QMainWindow):
             btn.setProperty("active", "true" if i == index else "false")
             btn.style().unpolish(btn)
             btn.style().polish(btn)
-        if index == 2:
+        if index == 1:
             self.insights_view.refresh()
 
     def _register_local_shortcuts(self) -> None:
-        QShortcut(QKeySequence("Ctrl+K"), self, activated=self._open_command_palette)
         QShortcut(QKeySequence("Ctrl+M"), self, activated=self._toggle_mini_main)
         QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self._set_active_page(0))
         QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self._set_active_page(1))
         QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self._set_active_page(2))
-        QShortcut(QKeySequence("Ctrl+4"), self, activated=lambda: self._set_active_page(3))
-
-    def _open_command_palette(self) -> None:
-        cmds = [
-            PaletteCommand(
-                "Start Study" if self.controller.machine.state == StudyState.IDLE else "Pause / Resume Study",
-                "Ctrl+Alt+P",
-                self.controller.toggle_pause,
-            ),
-            PaletteCommand("Mark Checkpoint (+ Checkpoint)", "Session", lambda: self.controller.record_time_stop()),
-            PaletteCommand("Add Time Back (Recover False Pause)", "Recovery", lambda: self.controller.add_time_back()),
-            PaletteCommand("Allow Blocked Window for Session", "Recovery", lambda: self.controller.allow_for_this_session()),
-            PaletteCommand("Stop & Save Session", "Session", self.controller.stop_and_save),
-            PaletteCommand("Toggle Mini Clock HUD", "Ctrl+M", self._toggle_mini_main),
-            PaletteCommand("Go to Focus Studio", "Ctrl+1", lambda: self._set_active_page(0)),
-            PaletteCommand("Go to Ambient Mixer", "Ctrl+2", lambda: self._set_active_page(1)),
-            PaletteCommand("Go to Insights & Audit", "Ctrl+3", lambda: self._set_active_page(2)),
-            PaletteCommand("Go to Preferences", "Ctrl+4", lambda: self._set_active_page(3)),
-            PaletteCommand("Open Guided Desk Calibration", "Dialog", self._open_calibration_wizard),
-            PaletteCommand("Open Phone / Dual Cam Guide", "Dialog", self._open_camera_guide),
-            PaletteCommand("Toggle Camera Preview", "View", lambda: self.preview_chk.toggle()),
-        ]
-        dlg = CommandPaletteDialog(cmds, self._theme, self)
-        dlg.exec()
-
-    def _on_quick_theme_changed(self, theme_name: str) -> None:
-        if theme_name == self.controller.config.theme:
-            return
-        new_cfg = replace(self.controller.config, theme=theme_name)
-        self.controller.apply_config(new_cfg)
-        self._apply_ui_theme(theme_name)
-        self.settings_view.set_config(new_cfg)
 
     def _on_embedded_settings_saved(self, new_cfg: AppConfig) -> None:
         self.controller.apply_config(new_cfg)
-        self.secondary_preview_label.setVisible(
-            new_cfg.enable_dual_camera and self.preview_chk.isChecked()
-        )
         self.profile_badge.setText(f"PROFILE: {new_cfg.active_profile.upper()}")
         self._apply_ui_theme(new_cfg.theme)
-        self.quick_theme_combo.blockSignals(True)
-        self.quick_theme_combo.setCurrentText(new_cfg.theme)
-        self.quick_theme_combo.blockSignals(False)
 
     def _apply_ui_theme(self, theme_name: str) -> None:
         t = get_theme(theme_name)
@@ -589,7 +499,6 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(build_studio_qss(theme_name))
         enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
         self.mini_window.set_theme(theme_name)
-        self.ambient_view.apply_theme(theme_name)
         self.insights_view.apply_theme(theme_name)
         self.settings_view.apply_theme(theme_name)
         self.cockpit_clock.set_theme(t)
@@ -674,11 +583,6 @@ class MainWindow(QMainWindow):
             "font-family: 'JetBrains Mono', 'Consolas', monospace;"
             f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
         )
-        self.secondary_preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
-        )
         if self._recent_records:
             self._on_sessions_changed(self._recent_records)
         if self._last_snapshot is not None:
@@ -733,7 +637,21 @@ class MainWindow(QMainWindow):
             self.tray.showMessage("FaceClock", msg, QSystemTrayIcon.MessageIcon.Information, 4000)
 
     def _on_eye_wakeup(self, msg: str) -> None:
-        self.ambient_mixer.trigger_wakeup_alarm()
+        meipass = getattr(sys, "_MEIPASS", None)
+        alarm_wav = (
+            Path(meipass) / "assets" / "sounds" / "wakeup_alarm.wav"
+            if meipass
+            else Path(__file__).resolve().parents[3] / "assets" / "sounds" / "wakeup_alarm.wav"
+        )
+        if alarm_wav.exists():
+            try:
+                winsound.PlaySound(
+                    str(alarm_wav), winsound.SND_FILENAME | winsound.SND_ASYNC
+                )
+            except Exception:
+                winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+        else:
+            winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
         self._show_tray_alert(msg)
 
     def _toggle_mini_main(self) -> None:
@@ -756,9 +674,6 @@ class MainWindow(QMainWindow):
 
     def _on_preview_toggled(self, checked: bool) -> None:
         self.preview_label.setVisible(checked)
-        self.secondary_preview_label.setVisible(
-            checked and self.controller.config.enable_dual_camera
-        )
         self.controller.set_show_preview(checked)
         if not checked:
             self.preview_label.setText("PREVIEW OFF")
@@ -780,12 +695,6 @@ class MainWindow(QMainWindow):
             self.preview_label.setPixmap(QPixmap.fromImage(q_image))
         elif not self.preview_chk.isChecked():
             self.preview_label.setText("PREVIEW OFF")
-
-    def _on_secondary_preview_frame(self, q_image: object) -> None:
-        if isinstance(q_image, QImage) and self.preview_chk.isChecked():
-            self.secondary_preview_label.setPixmap(QPixmap.fromImage(q_image))
-        elif not self.controller.config.enable_dual_camera:
-            self.secondary_preview_label.setVisible(False)
 
     def _on_sessions_changed(self, records: list[StudySessionRecord]) -> None:
         self._recent_records = records
@@ -814,8 +723,7 @@ class MainWindow(QMainWindow):
         self.ai_label.setText(snap.ai_status)
 
         # Update AI Pipeline transparency strip + explicit loading/error states
-        src_mode = self.controller.config.camera_source_mode.upper()
-        cap_txt = "DUAL" if self.controller.config.enable_dual_camera else src_mode
+        cap_txt = self.controller.config.camera_source_mode.upper()
         if "Connecting" in snap.ai_status or "Starting" in snap.ai_status:
             self.pipeline_strip.update_pipeline("CONNECTING...", "WARMING UP", "STBY", False)
             if self.preview_label.pixmap().isNull():
@@ -824,7 +732,7 @@ class MainWindow(QMainWindow):
             self.pipeline_strip.update_pipeline("FAULT", "HALTED", "ERROR", False)
             if self.preview_label.pixmap().isNull():
                 self.preview_label.setText(
-                    f"SENSOR ERROR: {snap.ai_status}\nClick Phone / Dual Guide or check Preferences"
+                    f"SENSOR ERROR: {snap.ai_status}\nCheck Camera Source in Preferences"
                 )
         else:
             vis_mode = "POSE+FACE" if self.controller.config.enable_pose_fallback else self.controller.config.detection_mode.upper()
@@ -836,11 +744,7 @@ class MainWindow(QMainWindow):
             if (snap.state != StudyState.IDLE or self.controller.config.auto_start_when_seated)
             else ""
         )
-        if self.controller.config.enable_study_snapshots:
-            mode_txt = "PAUSE AUDIT" if self.controller.config.pause_only_snapshots else f"AUDIT {int(self.controller.config.snapshot_interval_seconds)}S"
-            self.priv_note_lbl.setText(f"{cam_prefix}{mode_txt} // ZERO CLOUD")
-        else:
-            self.priv_note_lbl.setText(f"{cam_prefix}LOCAL ONLY // ZERO CLOUD")
+        self.priv_note_lbl.setText(f"{cam_prefix}LOCAL ONLY // ZERO CLOUD")
 
         if snap.daily_goal_seconds > 0:
             pct = min(1.0, snap.today_total_seconds / snap.daily_goal_seconds)
@@ -911,16 +815,7 @@ class MainWindow(QMainWindow):
         else:
             self.stops_label.setVisible(False)
 
-        self._on_ollama_status(snap.ollama_status)
         self.mini_window.update_snapshot(snap)
-
-    def _open_camera_guide(self) -> None:
-        from faceclock.ui.camera_guide_dialog import CameraGuideDialog
-
-        dlg = CameraGuideDialog(self.controller, self)
-        dlg.config_updated.connect(self._on_embedded_settings_saved)
-        dlg.config_updated.connect(self.settings_view.set_config)
-        dlg.exec()
 
     def _open_calibration_wizard(self) -> None:
         from faceclock.ui.calibration_dialog import CalibrationDialog, apply_calibration_to_config
@@ -943,10 +838,6 @@ class MainWindow(QMainWindow):
                 self.controller.calibration_updated.disconnect(dlg.on_live_telemetry)
             except RuntimeError:
                 pass
-
-    def _on_ollama_status(self, status: str) -> None:
-        self.ollama_badge.setText(f"VLM: {status.upper()}")
-        self.ollama_badge.setVisible(status != "Off")
 
     def changeEvent(self, event: object) -> None:
         super().changeEvent(event)  # type: ignore[arg-type]

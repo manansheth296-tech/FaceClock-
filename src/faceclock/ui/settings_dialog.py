@@ -42,19 +42,15 @@ class SettingsView(QWidget):
 
     config_saved = Signal(object)
     calibration_requested = Signal()
-    guide_requested = Signal()
 
     def __init__(
         self,
         config: AppConfig,
         embedded: bool = True,
         parent: QWidget | None = None,
-        *,
-        phone_cam_server: object | None = None,
     ) -> None:
         super().__init__(parent)
         self._base_config = config
-        self._phone_cam_server = phone_cam_server
         self._theme = get_theme(config.theme)
         self._embedded = embedded
         self._loading = True
@@ -145,8 +141,6 @@ class SettingsView(QWidget):
             self.source_mode_combo,
             self.camera_combo,
             self.backup_camera_combo,
-            self.sec_source_combo,
-            self.sec_camera_combo,
             self.theme_combo,
             self.profile_combo,
         ):
@@ -155,17 +149,12 @@ class SettingsView(QWidget):
         for chk in (
             self.low_power_chk,
             self.pose_fallback_chk,
-            self.dual_cam_chk,
             self.auto_start_chk,
-            self.phone_chk,
             self.eye_alarm_chk,
             self.pomo_chk,
-            self.snap_chk,
-            self.pause_only_snap_chk,
             self.minimize_mini_chk,
             self.notify_chk,
             self.streak_rem_chk,
-            self.vlm_chk,
             self.all_windows_chk,
         ):
             chk.toggled.connect(self._emit_save)
@@ -178,15 +167,11 @@ class SettingsView(QWidget):
             self.streak_min_spin,
             self.pomo_work_spin,
             self.pomo_break_spin,
-            self.snap_interval_spin,
-            self.retention_spin,
             self.preview_fps_spin,
         ):
             spin.valueChanged.connect(self._emit_save)
 
         self.ip_url_edit.textChanged.connect(self._schedule_text_save)
-        self.sec_ip_edit.textChanged.connect(self._schedule_text_save)
-        self.vlm_model_edit.textChanged.connect(self._schedule_text_save)
         self.proc_edit.textChanged.connect(self._schedule_text_save)
         self.kw_edit.textChanged.connect(self._schedule_text_save)
         self.allow_edit.textChanged.connect(self._schedule_text_save)
@@ -263,17 +248,13 @@ class SettingsView(QWidget):
         self.source_mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.source_mode_combo.setMinimumContentsLength(16)
         self.source_mode_combo.addItem("USB / Built-in Webcam", "usb")
-        self.source_mode_combo.addItem("FaceClock Phone Cam (Built-in QR)", "phone_cam")
         self.source_mode_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
         self.source_mode_combo.setCurrentIndex(
             max(0, self.source_mode_combo.findData(config.camera_source_mode))
         )
         self.source_mode_combo.currentIndexChanged.connect(self._sync_ip_cam_visibility)
-        guide_btn = QPushButton("Setup Guide & QR...")
-        guide_btn.clicked.connect(self.guide_requested.emit)
         src_row.addWidget(src_lbl)
         src_row.addWidget(self.source_mode_combo, stretch=1)
-        src_row.addWidget(guide_btn)
         cam_lay.addLayout(src_row)
 
         self.ip_cam_panel = QWidget()
@@ -351,45 +332,6 @@ class SettingsView(QWidget):
         )
         cam_lay.addWidget(self.pose_fallback_chk)
 
-        self.dual_cam_chk = self._make_toggle(
-            "Dual Camera Mode (2 cameras + OR presence fusion)",
-            config.enable_dual_camera,
-        )
-        self.dual_cam_chk.toggled.connect(self._sync_dual_cam_visibility)
-        cam_lay.addWidget(self.dual_cam_chk)
-
-        self.dual_panel = QWidget()
-        dual_lay = QVBoxLayout(self.dual_panel)
-        dual_lay.setContentsMargins(0, 2, 0, 2)
-        dual_lay.setSpacing(6)
-        sec_row = QHBoxLayout()
-        sec_lbl = QLabel("Camera 2 Source:")
-        sec_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.sec_source_combo = QComboBox()
-        self.sec_source_combo.addItem("FaceClock Phone Cam (Built-in QR)", "phone_cam")
-        self.sec_source_combo.addItem("USB / Built-in Webcam", "usb")
-        self.sec_source_combo.addItem("Phone IP Camera (MJPEG / RTSP)", "ip_stream")
-        self.sec_source_combo.setCurrentIndex(
-            max(0, self.sec_source_combo.findData(config.secondary_camera_source))
-        )
-        self.sec_source_combo.currentIndexChanged.connect(self._sync_dual_cam_visibility)
-        self.sec_camera_combo = QComboBox()
-        test_sec_btn = QPushButton("Test")
-        test_sec_btn.setFixedWidth(60)
-        test_sec_btn.clicked.connect(lambda: self._test_camera_role("secondary"))
-        sec_row.addWidget(sec_lbl)
-        sec_row.addWidget(self.sec_source_combo, stretch=1)
-        sec_row.addWidget(self.sec_camera_combo, stretch=1)
-        sec_row.addWidget(test_sec_btn)
-        dual_lay.addLayout(sec_row)
-
-        self.sec_ip_edit = QLineEdit(config.secondary_ip_camera_url)
-        self.sec_ip_edit.setPlaceholderText("Camera 2 IP/RTSP URL (if using IP stream)")
-        dual_lay.addWidget(self.sec_ip_edit)
-        cam_lay.addWidget(self.dual_panel)
-        self._populate_secondary_cameras(config.secondary_camera_index)
-        self._sync_dual_cam_visibility()
-
         self.cam_test_panel = QWidget()
         self.cam_test_panel.setVisible(False)
         test_lay = QHBoxLayout(self.cam_test_panel)
@@ -435,12 +377,6 @@ class SettingsView(QWidget):
             config.auto_start_when_seated,
         )
         timer_lay.addWidget(self.auto_start_chk)
-
-        self.phone_chk = self._make_toggle(
-            "Detect smartphone in hand (YOLOv8n ONNX)",
-            config.enable_phone_detector,
-        )
-        timer_lay.addWidget(self.phone_chk)
 
         eye_row = QHBoxLayout()
         self.eye_alarm_chk = self._make_toggle(
@@ -524,32 +460,10 @@ class SettingsView(QWidget):
         notif_row.addWidget(self.streak_rem_chk)
         notif_row.addStretch()
         priv_lay.addLayout(notif_row)
-
-        snap_row = QHBoxLayout()
-        self.snap_chk = self._make_toggle("Study Audit Photos", config.enable_study_snapshots)
-        self.pause_only_snap_chk = self._make_toggle("Pause-only", config.pause_only_snapshots)
-        snap_lbl = QLabel("Every:")
-        self.snap_interval_spin = QSpinBox()
-        self.snap_interval_spin.setRange(15, 1800)
-        self.snap_interval_spin.setSuffix(" s")
-        self.snap_interval_spin.setValue(int(config.snapshot_interval_seconds))
-        keep_lbl = QLabel("Keep:")
-        self.retention_spin = QSpinBox()
-        self.retention_spin.setRange(1, 90)
-        self.retention_spin.setSuffix(" d")
-        self.retention_spin.setValue(config.snapshot_retention_days)
-        snap_row.addWidget(self.snap_chk)
-        snap_row.addWidget(self.pause_only_snap_chk)
-        snap_row.addStretch()
-        snap_row.addWidget(snap_lbl)
-        snap_row.addWidget(self.snap_interval_spin)
-        snap_row.addWidget(keep_lbl)
-        snap_row.addWidget(self.retention_spin)
-        priv_lay.addLayout(snap_row)
         root.addWidget(priv_card)
 
         # Group 5: Collapsible Advanced section
-        self.adv_toggle_btn = QPushButton("[+] Advanced (Preview FPS & Optional Local VLM)")
+        self.adv_toggle_btn = QPushButton("[+] Advanced (Preview FPS)")
         self.adv_toggle_btn.setCheckable(True)
         self.adv_toggle_btn.setChecked(False)
         self.adv_toggle_btn.clicked.connect(self._toggle_advanced)
@@ -568,18 +482,6 @@ class SettingsView(QWidget):
         fps_row.addStretch()
         fps_row.addWidget(self.preview_fps_spin)
         adv_lay.addLayout(fps_row)
-
-        vlm_row = QHBoxLayout()
-        self.vlm_chk = QCheckBox("Enable GPU VLM Smart Check (Ollama)")
-        self.vlm_chk.setChecked(config.enable_vlm_check)
-        model_lbl = QLabel("Model:")
-        self.vlm_model_edit = QLineEdit(config.vlm_model)
-        self.vlm_model_edit.setFixedWidth(130)
-        vlm_row.addWidget(self.vlm_chk)
-        vlm_row.addStretch()
-        vlm_row.addWidget(model_lbl)
-        vlm_row.addWidget(self.vlm_model_edit)
-        adv_lay.addLayout(vlm_row)
         root.addWidget(self.adv_card)
 
         root.addStretch()
@@ -589,9 +491,9 @@ class SettingsView(QWidget):
     def _toggle_advanced(self, checked: bool) -> None:
         self.adv_card.setVisible(checked)
         self.adv_toggle_btn.setText(
-            "[-] Advanced (Preview FPS & Optional Local VLM)"
+            "[-] Advanced (Preview FPS)"
             if checked
-            else "[+] Advanced (Preview FPS & Optional Local VLM)"
+            else "[+] Advanced (Preview FPS)"
         )
 
     def _build_blocking_tab(self, config: AppConfig) -> QWidget:
@@ -686,30 +588,13 @@ class SettingsView(QWidget):
             idx = int(self.backup_camera_combo.currentData() or 0)
             src_mode, source = "usb", idx
             label = f"Backup USB #{idx}"
-        elif role == "secondary":
-            src_mode = str(self.sec_source_combo.currentData())
-            if src_mode == "usb":
-                idx = int(self.sec_camera_combo.currentData() or 0)
-                source = idx
-                label = f"Camera 2 USB #{idx}"
-            elif src_mode == "ip_stream":
-                ok_u, res_u = validate_ip_camera_url(self.sec_ip_edit.text())
-                if not ok_u:
-                    self.cam_test_thumb.setPixmap(QPixmap())
-                    self.cam_test_status.setText(f"Camera 2 URL invalid: {res_u}")
-                    return
-                source = res_u
-                label = "Camera 2 IP Stream"
-            else:
-                source = "phone_cam"
-                label = "Camera 2 Phone Cam (QR)"
         else:
             src_mode = str(self.source_mode_combo.currentData())
             if src_mode == "usb":
                 idx = int(self.camera_combo.currentData() or 0)
                 source = idx
                 label = f"Primary USB #{idx}"
-            elif src_mode == "ip_stream":
+            else:
                 ok_u, res_u = validate_ip_camera_url(self.ip_url_edit.text())
                 if not ok_u:
                     self.cam_test_thumb.setPixmap(QPixmap())
@@ -717,24 +602,6 @@ class SettingsView(QWidget):
                     return
                 source = res_u
                 label = "Primary IP Stream"
-            else:
-                source = "phone_cam"
-                label = "Primary Phone Cam (QR)"
-
-        if src_mode == "phone_cam":
-            srv = self._phone_cam_server
-            if srv is not None and hasattr(srv, "get_latest_frame"):
-                frame = srv.get_latest_frame()
-            if is_valid_camera_frame(frame is not None, frame) and frame is not None:
-                h, w = frame.shape[:2]
-                self.cam_test_thumb.setPixmap(QPixmap.fromImage(prescale_for_preview(frame, (128, 96))))
-                self.cam_test_status.setText(f"{label} working ({w}x{h})!")
-            else:
-                self.cam_test_thumb.setPixmap(QPixmap())
-                self.cam_test_status.setText(
-                    f"{label} not streaming yet — click 'Setup Guide & QR...' and tap Start Camera on your phone."
-                )
-            return
 
         cap = (
             cv2.VideoCapture(source, cv2.CAP_FFMPEG)
@@ -757,33 +624,6 @@ class SettingsView(QWidget):
                 )
         finally:
             cap.release()
-
-    def _sync_dual_cam_visibility(self) -> None:
-        enabled = self.dual_cam_chk.isChecked()
-        self.dual_panel.setVisible(enabled)
-        if enabled:
-            sec_mode = str(self.sec_source_combo.currentData())
-            self.sec_camera_combo.setVisible(sec_mode == "usb")
-            self.sec_ip_edit.setVisible(sec_mode == "ip_stream")
-
-    def _populate_secondary_cameras(self, target_idx: int = 0) -> None:
-        devices = QMediaDevices.videoInputs()
-        items = (
-            [(idx, f"{idx}: {dev.description()}") for idx, dev in enumerate(devices)]
-            if devices
-            else [(idx, f"{idx}: Camera {idx}") for idx in range(4)]
-        )
-        self.sec_camera_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.sec_camera_combo.setMinimumContentsLength(16)
-        self.sec_camera_combo.blockSignals(True)
-        self.sec_camera_combo.clear()
-        for idx, label in items:
-            self.sec_camera_combo.addItem(label, idx)
-        pos = self.sec_camera_combo.findData(target_idx)
-        self.sec_camera_combo.setCurrentIndex(pos if pos >= 0 else 0)
-        self.sec_camera_combo.blockSignals(False)
 
     def _test_ip_stream(self) -> None:
         from faceclock.core.controller import is_valid_camera_frame, validate_ip_camera_url
@@ -871,29 +711,18 @@ class SettingsView(QWidget):
         self._populate_cameras(primary_index=1, backup_index=0)
         self.low_power_chk.setChecked(True)
         self.pose_fallback_chk.setChecked(True)
-        self.dual_cam_chk.setChecked(False)
-        self.sec_source_combo.setCurrentIndex(0)
-        self.sec_ip_edit.setText("")
-        self._sync_dual_cam_visibility()
         self.away_spin.setValue(8.0)
         self.return_spin.setValue(2.0)
         self.auto_start_chk.setChecked(False)
-        self.phone_chk.setChecked(True)
         self.eye_alarm_chk.setChecked(True)
         self.eye_alarm_spin.setValue(20)
         self.all_windows_chk.setChecked(False)
-        self.vlm_chk.setChecked(False)
-        self.vlm_model_edit.setText("moondream")
         self.preview_fps_spin.setValue(28)
         self.goal_spin.setValue(120)
         self.streak_min_spin.setValue(20)
         self.pomo_chk.setChecked(False)
         self.pomo_work_spin.setValue(50)
         self.pomo_break_spin.setValue(10)
-        self.snap_chk.setChecked(False)
-        self.pause_only_snap_chk.setChecked(False)
-        self.snap_interval_spin.setValue(120)
-        self.retention_spin.setValue(7)
         self.theme_combo.setCurrentText("Midnight Glass")
         self.minimize_mini_chk.setChecked(False)
         self.notify_chk.setChecked(True)
@@ -931,29 +760,18 @@ class SettingsView(QWidget):
             backup_camera_index=int(self.backup_camera_combo.currentData() or 0),
             enable_adaptive_low_power=self.low_power_chk.isChecked(),
             enable_pose_fallback=self.pose_fallback_chk.isChecked(),
-            enable_dual_camera=self.dual_cam_chk.isChecked(),
-            secondary_camera_source=str(self.sec_source_combo.currentData()),
-            secondary_camera_index=int(self.sec_camera_combo.currentData() or 0),
-            secondary_ip_camera_url=self.sec_ip_edit.text().strip(),
             preview_fps=self.preview_fps_spin.value(),
             away_grace_seconds=self.away_spin.value(),
             return_confirm_seconds=self.return_spin.value(),
             auto_start_when_seated=self.auto_start_chk.isChecked(),
-            enable_phone_detector=self.phone_chk.isChecked(),
             enable_eye_wakeup_alarm=self.eye_alarm_chk.isChecked(),
             eye_closed_alarm_seconds=float(self.eye_alarm_spin.value()),
             check_all_visible_windows=self.all_windows_chk.isChecked(),
-            enable_vlm_check=self.vlm_chk.isChecked(),
-            vlm_model=self.vlm_model_edit.text().strip() or "moondream",
             daily_goal_minutes=self.goal_spin.value(),
             streak_minimum_minutes=self.streak_min_spin.value(),
             pomodoro_enabled=self.pomo_chk.isChecked(),
             pomodoro_work_minutes=self.pomo_work_spin.value(),
             pomodoro_break_minutes=self.pomo_break_spin.value(),
-            enable_study_snapshots=self.snap_chk.isChecked(),
-            pause_only_snapshots=self.pause_only_snap_chk.isChecked(),
-            snapshot_interval_seconds=float(self.snap_interval_spin.value()),
-            snapshot_retention_days=self.retention_spin.value(),
             theme=self.theme_combo.currentText(),
             minimize_to_mini_clock=self.minimize_mini_chk.isChecked(),
             enable_notifications=self.notify_chk.isChecked(),

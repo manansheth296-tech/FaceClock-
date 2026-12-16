@@ -1,4 +1,4 @@
-"""Weekly study analytics, CSV/Markdown export, and photo audit gallery."""
+"""Weekly study analytics and CSV/Markdown export."""
 
 from __future__ import annotations
 
@@ -6,24 +6,22 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPaintEvent, QPen, QPixmap, QShowEvent
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPaintEvent, QPen, QShowEvent
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from faceclock.core.controller import StudyController, format_duration
-from faceclock.storage.database import DailyStudyStat, StudySnapshotRecord
+from faceclock.storage.database import DailyStudyStat
 from faceclock.ui.glass_theme import UITheme, enable_windows_acrylic, get_theme
 
 
@@ -107,7 +105,7 @@ class InsightsView(QWidget):
         root.setSpacing(12)
 
         hdr = QHBoxLayout()
-        self.title_lbl = QLabel("Insights & Study Audit")
+        self.title_lbl = QLabel("Insights & Streaks")
         self.title_lbl.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {self._theme.text_primary};")
         hdr.addWidget(self.title_lbl)
         hdr.addStretch()
@@ -138,7 +136,6 @@ class InsightsView(QWidget):
             if w is not None:
                 w.deleteLater()
         self.tabs.addTab(self._build_analytics_tab(), "Weekly Dashboard")
-        self.tabs.addTab(self._build_snapshots_tab(), "Study Photo Audit")
         if 0 <= current_idx < self.tabs.count():
             self.tabs.setCurrentIndex(current_idx)
 
@@ -198,105 +195,6 @@ class InsightsView(QWidget):
         lay.addWidget(chart_card, stretch=1)
         return page
 
-    def _build_snapshots_tab(self) -> QWidget:
-        th = self._theme
-        page = QWidget()
-        page.setStyleSheet("background: transparent;")
-        outer = QVBoxLayout(page)
-        outer.setContentsMargins(16, 14, 16, 14)
-        outer.setSpacing(10)
-
-        top_bar = QHBoxLayout()
-        info = QLabel(
-            "Local snapshots (off by default). Enable in Preferences -> Pause-only or periodic audit."
-        )
-        info.setWordWrap(True)
-        info.setStyleSheet(f"font-size: 11px; color: {th.text_secondary};")
-        del_btn = QPushButton("Delete All Audit Data")
-        del_btn.setAutoDefault(False)
-        del_btn.clicked.connect(self._delete_all_snapshots)
-        top_bar.addWidget(info, stretch=1)
-        top_bar.addWidget(del_btn)
-        outer.addLayout(top_bar)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-
-        container = QWidget()
-        container.setStyleSheet("background: transparent;")
-        grid = QGridLayout(container)
-        grid.setSpacing(10)
-
-        snapshots: list[StudySnapshotRecord] = self.controller.get_recent_snapshots()
-        if not snapshots:
-            empty = QLabel(
-                "No study photos captured yet. Enable Study Audit Photos in Preferences to capture periodic frames."
-            )
-            empty.setWordWrap(True)
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setStyleSheet(f"color: {th.text_secondary}; padding: 30px;")
-            grid.addWidget(empty, 0, 0)
-        else:
-            for idx, snap in enumerate(snapshots):
-                grid.addWidget(self._make_snapshot_card(snap), idx // 3, idx % 3)
-
-        scroll.setWidget(container)
-        outer.addWidget(scroll)
-        return page
-
-    def _make_snapshot_card(self, snap: StudySnapshotRecord) -> QFrame:
-        th = self._theme
-        card = QFrame()
-        card.setObjectName("glassWell")
-        lay = QVBoxLayout(card)
-        lay.setContentsMargins(8, 8, 8, 8)
-        lay.setSpacing(5)
-
-        img_lbl = QLabel()
-        img_lbl.setFixedSize(185, 120)
-        img_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        img_lbl.setStyleSheet("border: none; background-color: rgba(0, 0, 0, 0.25); border-radius: 8px;")
-        p = Path(snap.image_path)
-        if p.exists():
-            pix = QPixmap(str(p)).scaled(
-                img_lbl.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            img_lbl.setPixmap(pix)
-        else:
-            img_lbl.setText("Image deleted")
-
-        color = (
-            "#34D399" if snap.state == "studying" else (
-                "#FBBF24" if snap.state == "paused_away" else "#FB7185"
-            )
-        )
-        state_lbl = QLabel(f"{snap.captured_at.replace('T', ' ')}  •  {snap.state.upper()}")
-        state_lbl.setStyleSheet(f"font-size: 9px; font-weight: 700; color: {color}; border: none;")
-
-        reason_lbl = QLabel(snap.reason)
-        reason_lbl.setWordWrap(True)
-        reason_lbl.setStyleSheet(f"font-size: 10px; color: {th.text_secondary}; border: none;")
-
-        lay.addWidget(img_lbl)
-        lay.addWidget(state_lbl)
-        lay.addWidget(reason_lbl)
-        return card
-
-    def _delete_all_snapshots(self) -> None:
-        reply = QMessageBox.question(
-            self,
-            "Delete All Audit Data",
-            "Delete all locally stored study audit photos and records?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-        )
-        if reply == QMessageBox.StandardButton.Yes:
-            removed = self.controller.db.delete_all_snapshots()
-            self.refresh()
-            QMessageBox.information(self, "Deleted", f"Removed {removed} audit snapshot(s).")
-
     def _export_csv(self) -> None:
         default_name = f"faceclock_sessions_{datetime.now().strftime('%Y%m%d')}.csv"
         path_str, _ = QFileDialog.getSaveFileName(self, "Export CSV", default_name, "CSV (*.csv)")
@@ -321,7 +219,7 @@ class InsightsDialog(QDialog):
         super().__init__(parent)
         t = get_theme(controller.config.theme)
         self._theme = t
-        self.setWindowTitle("FaceClock Insights & Study Audit")
+        self.setWindowTitle("FaceClock Insights & Streaks")
         self.resize(700, 560)
         self.setStyleSheet(
             f"""
