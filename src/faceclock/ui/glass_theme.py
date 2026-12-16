@@ -227,6 +227,33 @@ QFrame#navRail {{
     background-color: {t.rail_bg};
     border-right: 1px solid {t.rail_border};
 }}
+QFrame#topHeader {{
+    background-color: {t.rail_bg};
+    border-bottom: 1px solid {t.rail_border};
+}}
+QFrame#segmentedBar {{
+    background-color: {t.well_bg};
+    border: 1px solid {t.card_border};
+    border-radius: 10px;
+}}
+QPushButton#segBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    padding: 6px 18px;
+    color: {t.text_secondary};
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#segBtn:hover {{
+    color: {t.text_primary};
+}}
+QPushButton#segBtn[active="true"] {{
+    background-color: {t.card_top};
+    color: {t.accent_light};
+    border: 1px solid {t.accent_tint_border};
+    font-weight: 700;
+}}
 QFrame#stageSurface, QFrame#sectionCard {{
     background-color: {t.card_top};
     border: 1px solid {t.card_border};

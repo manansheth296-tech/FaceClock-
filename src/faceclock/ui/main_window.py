@@ -38,7 +38,7 @@ from faceclock.ui.glass_theme import UITheme, build_studio_qss, enable_windows_a
 from faceclock.ui.insights_dialog import InsightsView
 from faceclock.ui.mini_window import MiniClockWindow
 from faceclock.ui.settings_dialog import SettingsView
-from faceclock.ui.widgets import AIPipelineStrip, CockpitClockWidget, ToggleSwitch
+from faceclock.ui.widgets import AIPipelineStrip, CameraViewport, CockpitClockWidget, ToggleSwitch
 
 
 class _GlobalHotkeyFilter(QAbstractNativeEventFilter):
@@ -118,8 +118,8 @@ class MainWindow(QMainWindow):
         self._nav_buttons: list[QPushButton] = []
 
         self.setWindowTitle("FaceClock — Focus Instrument")
-        self.resize(1140, 720)
-        self.setMinimumSize(940, 620)
+        self.resize(1040, 740)
+        self.setMinimumSize(860, 640)
 
         self.mini_window = MiniClockWindow(
             always_on_top=True,
@@ -130,17 +130,17 @@ class MainWindow(QMainWindow):
         root_widget.setObjectName("studioRoot")
         self.setCentralWidget(root_widget)
 
-        shell = QHBoxLayout(root_widget)
+        shell = QVBoxLayout(root_widget)
         shell.setContentsMargins(0, 0, 0, 0)
         shell.setSpacing(0)
 
-        shell.addWidget(self._build_nav_rail())
+        shell.addWidget(self._build_top_header())
 
         content_wrap = QWidget()
         content_wrap.setStyleSheet("background: transparent;")
         content_lay = QVBoxLayout(content_wrap)
-        content_lay.setContentsMargins(16, 14, 16, 14)
-        content_lay.setSpacing(10)
+        content_lay.setContentsMargins(24, 18, 24, 18)
+        content_lay.setSpacing(12)
 
         self.stack = QStackedWidget()
         self.studio_page = self._build_studio_page()
@@ -182,15 +182,16 @@ class MainWindow(QMainWindow):
         self._on_sessions_changed(self.controller.get_recent_sessions())
         self.controller._emit_snapshot()
 
-    def _build_nav_rail(self) -> QFrame:
+    def _build_top_header(self) -> QFrame:
         t = self._theme
-        rail = QFrame()
-        rail.setObjectName("navRail")
-        rail.setFixedWidth(190)
-        lay = QVBoxLayout(rail)
-        lay.setContentsMargins(12, 16, 12, 14)
-        lay.setSpacing(4)
+        bar = QFrame()
+        bar.setObjectName("topHeader")
+        bar.setFixedHeight(58)
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(20, 8, 20, 8)
+        lay.setSpacing(12)
 
+        # Left: Brand + Icon
         brand_row = QHBoxLayout()
         brand_row.setSpacing(8)
         meipass = getattr(sys, "_MEIPASS", None)
@@ -201,11 +202,11 @@ class MainWindow(QMainWindow):
         )
         if logo_path.exists():
             logo_lbl = QLabel()
-            logo_lbl.setFixedSize(24, 24)
+            logo_lbl.setFixedSize(26, 26)
             logo_lbl.setPixmap(
                 QPixmap(str(logo_path)).scaled(
-                    24,
-                    24,
+                    26,
+                    26,
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
@@ -213,7 +214,7 @@ class MainWindow(QMainWindow):
             brand_row.addWidget(logo_lbl)
         self.brand_lbl = QLabel("FaceClock")
         self.brand_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; letter-spacing: 0.4px; color: {t.text_primary};"
+            f"font-size: 16px; font-weight: 800; letter-spacing: 0.3px; color: {t.text_primary};"
         )
         self.ver_badge = QLabel("V4")
         self.ver_badge.setStyleSheet(
@@ -224,49 +225,58 @@ class MainWindow(QMainWindow):
         )
         brand_row.addWidget(self.brand_lbl)
         brand_row.addWidget(self.ver_badge)
-        brand_row.addStretch()
         lay.addLayout(brand_row)
-        lay.addSpacing(14)
-
-        for idx, (label, tip) in enumerate(
-            (
-                ("Focus Studio", "Focus Studio (Ctrl+1)"),
-                ("Insights", "Weekly Insights & Streaks (Ctrl+2)"),
-                ("Preferences", "Settings & Profiles (Ctrl+3)"),
-            )
-        ):
-            btn = QPushButton(label)
-            btn.setObjectName("navBtn")
-            btn.setToolTip(tip)
-            btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
-            self._nav_buttons.append(btn)
-            lay.addWidget(btn)
 
         lay.addStretch()
 
+        # Center: Segmented Navigation Pill
+        seg_wrap = QFrame()
+        seg_wrap.setObjectName("segmentedBar")
+        seg_lay = QHBoxLayout(seg_wrap)
+        seg_lay.setContentsMargins(4, 4, 4, 4)
+        seg_lay.setSpacing(4)
+        for idx, (label, tip) in enumerate(
+            (
+                ("Focus", "Focus Studio (Ctrl+1)"),
+                ("Insights", "Weekly Insights & Streaks (Ctrl+2)"),
+                ("Settings", "Preferences & Profiles (Ctrl+3)"),
+            )
+        ):
+            btn = QPushButton(label)
+            btn.setObjectName("segBtn")
+            btn.setToolTip(tip)
+            btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
+            self._nav_buttons.append(btn)
+            seg_lay.addWidget(btn)
+        lay.addWidget(seg_wrap)
+
+        lay.addStretch()
+
+        # Right: Today + Streak pill & Mini HUD toggle
         summary_well = QFrame()
         summary_well.setObjectName("glassWell")
-        s_lay = QVBoxLayout(summary_well)
-        s_lay.setContentsMargins(10, 8, 10, 8)
-        s_lay.setSpacing(3)
-        self.rail_today_lbl = QLabel("TODAY  00:00:00")
+        s_lay = QHBoxLayout(summary_well)
+        s_lay.setContentsMargins(10, 5, 10, 5)
+        s_lay.setSpacing(8)
+        self.rail_today_lbl = QLabel("TODAY 00:00:00")
         self.rail_today_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
         )
-        self.rail_streak_lbl = QLabel("STREAK 0d")
+        self.rail_streak_lbl = QLabel("0d streak")
         self.rail_streak_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         s_lay.addWidget(self.rail_today_lbl)
         s_lay.addWidget(self.rail_streak_lbl)
         lay.addWidget(summary_well)
 
-        self.mini_btn = QPushButton("Pop-out Mini  Ctrl+M")
+        self.mini_btn = QPushButton("Mini HUD")
+        self.mini_btn.setToolTip("Pop-out Mini Clock (Ctrl+M)")
         self.mini_btn.clicked.connect(self._switch_to_mini)
         lay.addWidget(self.mini_btn)
-        return rail
+        return bar
 
     def _build_studio_page(self) -> QWidget:
         t = self._theme
@@ -274,29 +284,47 @@ class MainWindow(QMainWindow):
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        root.setSpacing(16)
 
-        # Top workspace bar
-        top_bar = QHBoxLayout()
-        top_bar.setSpacing(8)
-        self.studio_heading = QLabel("Focus Studio")
-        self.studio_heading.setStyleSheet(
-            f"font-size: 20px; font-weight: 800; letter-spacing: 0.2px; color: {t.text_primary};"
+        # Centered Hero Focus Stage
+        stage_row = QHBoxLayout()
+        stage_row.addStretch()
+
+        hero_card = QFrame()
+        hero_card.setObjectName("stageSurface")
+        hero_card.setMinimumWidth(620)
+        hero_card.setMaximumWidth(740)
+        hero_lay = QVBoxLayout(hero_card)
+        hero_lay.setContentsMargins(24, 18, 24, 20)
+        hero_lay.setSpacing(14)
+
+        # Top row inside stage: Status Pill + Context Selectors
+        hero_hdr = QHBoxLayout()
+        hero_hdr.setSpacing(8)
+        self.status_badge = QLabel("STBY  //  READY")
+        self.status_badge.setStyleSheet(
+            f"background-color: {t.well_bg}; color: {t.text_secondary};"
+            f"border: 1px solid {t.well_border}; border-radius: 6px;"
+            "padding: 4px 10px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            "font-size: 11px; font-weight: 700;"
         )
-
+        self.goal_lbl = QLabel("GOAL 0% (0/120m)")
+        self.goal_lbl.setStyleSheet(
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+        )
         self.subject_combo = QComboBox()
-        self.subject_combo.setMinimumWidth(130)
+        self.subject_combo.setMinimumWidth(115)
         for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(self.controller.config.active_subject)
         self.subject_combo.currentTextChanged.connect(self.controller.set_active_subject)
 
-        self.profile_badge = QLabel(f"Profile: {self.controller.config.active_profile}")
+        self.profile_badge = QLabel(self.controller.config.active_profile)
         self.profile_badge.setStyleSheet(
             f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 7px;"
-            "padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
-
         self.pomo_badge = QLabel("FOCUS 50:00")
         self.pomo_badge.setVisible(False)
         self.pomo_badge.setStyleSheet(
@@ -306,75 +334,48 @@ class MainWindow(QMainWindow):
             "font-size: 11px; font-weight: 700;"
         )
 
-        top_bar.addWidget(self.studio_heading)
-        top_bar.addStretch()
-        top_bar.addWidget(self.subject_combo)
-        top_bar.addWidget(self.profile_badge)
-        top_bar.addWidget(self.pomo_badge)
-        root.addLayout(top_bar)
-
-        # Asymmetric 6 : 4 Cockpit Split
-        split = QHBoxLayout()
-        split.setSpacing(12)
-
-        # LEFT COLUMN (60%): Instrument Readout + Pipeline Strip + Actions + Log
-        left_col = QVBoxLayout()
-        left_col.setSpacing(10)
-
-        hero_card = QFrame()
-        hero_card.setObjectName("stageSurface")
-        hero_lay = QVBoxLayout(hero_card)
-        hero_lay.setContentsMargins(16, 14, 16, 14)
-        hero_lay.setSpacing(10)
-
-        status_row = QHBoxLayout()
-        self.status_badge = QLabel("STBY  //  READY TO STUDY")
-        self.goal_lbl = QLabel("GOAL 0%")
-        self.goal_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
-        )
-        status_row.addWidget(self.status_badge)
-        status_row.addStretch()
-        status_row.addWidget(self.goal_lbl)
-        hero_lay.addLayout(status_row)
+        hero_hdr.addWidget(self.status_badge)
+        hero_hdr.addWidget(self.goal_lbl)
+        hero_hdr.addStretch()
+        hero_hdr.addWidget(self.pomo_badge)
+        hero_hdr.addWidget(self.subject_combo)
+        hero_hdr.addWidget(self.profile_badge)
+        hero_lay.addLayout(hero_hdr)
 
         self.cockpit_clock = CockpitClockWidget(t)
         hero_lay.addWidget(self.cockpit_clock)
 
-        # Inline telemetry strip (replaces 3 identical feature cards)
         self.inline_telemetry = QLabel("ACT 00:00:00   |   AWY 00:00:00   |   BLK 00:00:00")
         self.inline_telemetry.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         hero_lay.addWidget(self.inline_telemetry)
 
-        # Live AI Pipeline Strip
         self.pipeline_strip = AIPipelineStrip(t)
         hero_lay.addWidget(self.pipeline_strip)
 
-        # Primary Actions
+        # Action Dock
         act_row = QHBoxLayout()
-        act_row.setSpacing(6)
+        act_row.setSpacing(10)
         self.start_btn = QPushButton("Start Study")
         self.start_btn.setObjectName("primaryBtn")
-        self.start_btn.setMinimumHeight(36)
+        self.start_btn.setMinimumHeight(40)
         self.start_btn.clicked.connect(self.controller.start_session)
 
         self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setMinimumHeight(36)
+        self.pause_btn.setMinimumHeight(40)
         self.pause_btn.setEnabled(False)
         self.pause_btn.clicked.connect(self._on_pause_resume)
 
         self.lap_btn = QPushButton("+ Checkpoint")
-        self.lap_btn.setMinimumHeight(36)
+        self.lap_btn.setMinimumHeight(40)
         self.lap_btn.setEnabled(False)
         self.lap_btn.setToolTip("Mark a study checkpoint")
         self.lap_btn.clicked.connect(lambda: self.controller.record_time_stop())
 
         self.stop_btn = QPushButton("Stop && Save")
-        self.stop_btn.setMinimumHeight(36)
+        self.stop_btn.setMinimumHeight(40)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.controller.stop_and_save)
 
@@ -386,7 +387,7 @@ class MainWindow(QMainWindow):
 
         # 1-Click Recovery row
         rec_row = QHBoxLayout()
-        rec_row.setSpacing(6)
+        rec_row.setSpacing(8)
         self.add_back_btn = QPushButton("Add Time Back")
         self.add_back_btn.setObjectName("recoveryBtn")
         self.add_back_btn.setVisible(False)
@@ -404,26 +405,32 @@ class MainWindow(QMainWindow):
         self.stops_label = QLabel("")
         self.stops_label.setVisible(False)
         self.stops_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
         )
         hero_lay.addWidget(self.stops_label)
-        left_col.addWidget(hero_card)
 
-        # Session Log Card
+        stage_row.addWidget(hero_card, stretch=1)
+        stage_row.addStretch()
+        root.addLayout(stage_row)
+
+        # Bottom Utility Dock: Recent Sessions (left) + Fixed PiP Camera Monitor (right)
+        dock = QHBoxLayout()
+        dock.setSpacing(14)
+
         hist_card = QFrame()
         hist_card.setObjectName("stageSurface")
         hist_lay = QVBoxLayout(hist_card)
-        hist_lay.setContentsMargins(14, 10, 14, 10)
-        hist_lay.setSpacing(6)
+        hist_lay.setContentsMargins(16, 12, 16, 12)
+        hist_lay.setSpacing(8)
         hist_hdr = QHBoxLayout()
-        self.hist_title = QLabel("SESSION LOG")
+        self.hist_title = QLabel("RECENT SESSIONS")
         self.hist_title.setStyleSheet(
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
         )
         self.session_count_lbl = QLabel("0 recorded")
         self.session_count_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; color: {t.text_secondary};"
         )
         hist_hdr.addWidget(self.hist_title)
@@ -434,22 +441,21 @@ class MainWindow(QMainWindow):
         self.sessions_list = QListWidget()
         self.sessions_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.sessions_list.setSpacing(6)
-        self.sessions_list.setMinimumHeight(110)
+        self.sessions_list.setMinimumHeight(130)
         hist_lay.addWidget(self.sessions_list, stretch=1)
-        left_col.addWidget(hist_card, stretch=1)
+        dock.addWidget(hist_card, stretch=1)
 
-        split.addLayout(left_col, stretch=6)
-
-        # RIGHT COLUMN (40%): Optical Viewfinder Card
+        # Compact Fixed-Size PiP Camera Monitor (zero resize-loop glitches)
         self.preview_card = QFrame()
         self.preview_card.setObjectName("stageSurface")
+        self.preview_card.setFixedWidth(308)
         prev_lay = QVBoxLayout(self.preview_card)
-        prev_lay.setContentsMargins(14, 12, 14, 12)
+        prev_lay.setContentsMargins(14, 12, 14, 10)
         prev_lay.setSpacing(8)
 
         prev_hdr = QHBoxLayout()
         prev_hdr.setSpacing(8)
-        self.prev_title = QLabel("OPTICAL VIEWFINDER")
+        self.prev_title = QLabel("CAMERA MONITOR")
         self.prev_title.setStyleSheet(
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
         )
@@ -461,26 +467,20 @@ class MainWindow(QMainWindow):
         prev_hdr.addWidget(self.preview_chk)
         prev_lay.addLayout(prev_hdr)
 
-        self.preview_label = QLabel("Camera Standby\nPress Start Study to initialize sensor")
-        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_label.setMinimumHeight(320)
-        self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 10px;"
-            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
-            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
-        )
-        prev_lay.addWidget(self.preview_label, stretch=1)
+        self.camera_viewport = CameraViewport(t)
+        self.camera_viewport.setFixedSize(280, 148)
+        self.controller.set_preview_size(280, 148)
+        prev_lay.addWidget(self.camera_viewport)
 
         prev_foot = QHBoxLayout()
         self.ai_label = QLabel("Sensor idle")
         self.ai_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
         )
-        self.priv_note_lbl = QLabel("LOCAL ONLY // ZERO CLOUD")
+        self.priv_note_lbl = QLabel("LOCAL ONLY")
         self.priv_note_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; color: {t.text_secondary};"
         )
         prev_foot.addWidget(self.ai_label)
@@ -488,8 +488,8 @@ class MainWindow(QMainWindow):
         prev_foot.addWidget(self.priv_note_lbl)
         prev_lay.addLayout(prev_foot)
 
-        split.addWidget(self.preview_card, stretch=4)
-        root.addLayout(split, stretch=1)
+        dock.addWidget(self.preview_card)
+        root.addLayout(dock, stretch=1)
         return page
 
     def showEvent(self, event: QShowEvent) -> None:
@@ -513,7 +513,7 @@ class MainWindow(QMainWindow):
 
     def _on_embedded_settings_saved(self, new_cfg: AppConfig) -> None:
         self.controller.apply_config(new_cfg)
-        self.profile_badge.setText(f"PROFILE: {new_cfg.active_profile.upper()}")
+        self.profile_badge.setText(new_cfg.active_profile)
         self._apply_ui_theme(new_cfg.theme)
 
     def _apply_ui_theme(self, theme_name: str) -> None:
@@ -558,12 +558,9 @@ class MainWindow(QMainWindow):
             "padding: 1px 6px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
             "font-size: 9px; font-weight: 700;"
         )
-        self.studio_heading.setStyleSheet(
-            f"font-size: 20px; font-weight: 800; letter-spacing: 0.2px; color: {t.text_primary};"
-        )
         self.profile_badge.setStyleSheet(
             f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 7px;"
-            "padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
+            f"padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.prev_title.setStyleSheet(
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
@@ -572,38 +569,34 @@ class MainWindow(QMainWindow):
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"
         )
         self.goal_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.session_count_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; color: {t.text_secondary};"
         )
         self.inline_telemetry.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.rail_today_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
         )
         self.rail_streak_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.ai_label.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
         )
         self.priv_note_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 10px; color: {t.text_secondary};"
         )
-        self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
-        )
+        self.camera_viewport.set_theme(t)
         if self._recent_records:
             self._on_sessions_changed(self._recent_records)
         if self._last_snapshot is not None:
@@ -704,10 +697,11 @@ class MainWindow(QMainWindow):
             self._on_pause_resume()
 
     def _on_preview_toggled(self, checked: bool) -> None:
-        self.preview_label.setVisible(checked)
         self.controller.set_show_preview(checked)
         if not checked:
-            self.preview_label.setText("PREVIEW OFF")
+            self.camera_viewport.set_placeholder("Preview Off")
+        else:
+            self.camera_viewport.set_placeholder("Camera Standby")
 
     def _switch_to_mini(self) -> None:
         self.hide()
@@ -720,12 +714,9 @@ class MainWindow(QMainWindow):
 
     def _on_preview_frame(self, q_image: object) -> None:
         if isinstance(q_image, QImage) and self.preview_chk.isChecked():
-            self.controller.set_preview_size(
-                self.preview_label.width(), self.preview_label.height()
-            )
-            self.preview_label.setPixmap(QPixmap.fromImage(q_image))
+            self.camera_viewport.set_frame(q_image)
         elif not self.preview_chk.isChecked():
-            self.preview_label.setText("PREVIEW OFF")
+            self.camera_viewport.set_placeholder("Preview Off")
 
     def _on_sessions_changed(self, records: list[StudySessionRecord]) -> None:
         self._recent_records = records
@@ -749,22 +740,18 @@ class MainWindow(QMainWindow):
             f"BLK {format_duration(snap.blocked_seconds)}"
         )
 
-        self.rail_today_lbl.setText(f"TODAY  {format_duration(snap.today_total_seconds)}")
-        self.rail_streak_lbl.setText(f"STREAK {snap.streak_days}d")
+        self.rail_today_lbl.setText(f"TODAY {format_duration(snap.today_total_seconds)}")
+        self.rail_streak_lbl.setText(f"{snap.streak_days}d streak")
         self.ai_label.setText(snap.ai_status)
 
         # Update AI Pipeline transparency strip + explicit loading/error states
         cap_txt = self.controller.config.camera_source_mode.upper()
         if "Connecting" in snap.ai_status or "Starting" in snap.ai_status:
             self.pipeline_strip.update_pipeline("CONNECTING...", "WARMING UP", "STBY", False)
-            if self.preview_label.pixmap().isNull():
-                self.preview_label.setText("LOADING OPTICAL SENSOR...\nInitializing camera stream")
+            self.camera_viewport.set_placeholder("Connecting to sensor...")
         elif "unavailable" in snap.ai_status.lower() or "error" in snap.ai_status.lower():
             self.pipeline_strip.update_pipeline("FAULT", "HALTED", "ERROR", False)
-            if self.preview_label.pixmap().isNull():
-                self.preview_label.setText(
-                    f"SENSOR ERROR: {snap.ai_status}\nCheck Camera Source in Preferences"
-                )
+            self.camera_viewport.set_placeholder(f"Sensor Error:\n{snap.ai_status}")
         else:
             vis_mode = "POSE+FACE" if self.controller.config.enable_pose_fallback else self.controller.config.detection_mode.upper()
             out_code = "STUDYING" if snap.state == StudyState.STUDYING else snap.state.name

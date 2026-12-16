@@ -5,12 +5,13 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -368,3 +369,68 @@ class SectionCard(QFrame):
         hdr.addStretch()
         self.header_layout = hdr
         self.body.addLayout(hdr)
+
+
+class CameraViewport(QWidget):
+    """Glitch-free rounded QPainter camera canvas that never mutates layout sizeHint."""
+
+    def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._frame: QImage | None = None
+        self._placeholder = "Camera Standby"
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def sizeHint(self) -> QSize:
+        return QSize(268, 152)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(200, 120)
+
+    def set_theme(self, theme: UITheme) -> None:
+        self._theme = theme
+        self.update()
+
+    def set_frame(self, image: QImage | None) -> None:
+        self._frame = image
+        self.update()
+
+    def set_placeholder(self, text: str) -> None:
+        self._frame = None
+        self._placeholder = text
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+
+        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 9.0, 9.0)
+        painter.setClipPath(clip)
+
+        bg = QColor(self._theme.well_bg)
+        painter.fillRect(rect, bg)
+
+        if self._frame is not None and not self._frame.isNull():
+            iw, ih = self._frame.width(), self._frame.height()
+            if iw > 0 and ih > 0:
+                scale = min(self.width() / iw, self.height() / ih)
+                dw = iw * scale
+                dh = ih * scale
+                dx = (self.width() - dw) / 2.0
+                dy = (self.height() - dh) / 2.0
+                painter.drawImage(QRectF(dx, dy, dw, dh), self._frame)
+        else:
+            painter.setPen(QColor(self._theme.text_secondary))
+            painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Medium))
+            painter.drawText(
+                rect,
+                Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                self._placeholder,
+            )
+
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor(self._theme.well_border), 1.0))
+        painter.drawRoundedRect(rect, 9.0, 9.0)
