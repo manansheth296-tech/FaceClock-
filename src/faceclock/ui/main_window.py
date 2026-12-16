@@ -9,7 +9,7 @@ import sys
 import winsound
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QByteArray, Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QImage, QKeySequence, QPixmap, QShortcut, QShowEvent
+from PySide6.QtGui import QCloseEvent, QIcon, QImage, QKeySequence, QPixmap, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -590,7 +590,17 @@ class MainWindow(QMainWindow):
 
     def _setup_tray(self) -> None:
         self.tray = QSystemTrayIcon(self)
-        icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+        meipass = getattr(sys, "_MEIPASS", None)
+        icon_path = (
+            Path(meipass) / "assets" / "icon.png"
+            if meipass
+            else Path(__file__).resolve().parents[3] / "assets" / "icon.png"
+        )
+        icon = (
+            QIcon(str(icon_path))
+            if icon_path.exists()
+            else self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+        )
         self.tray.setIcon(icon)
         self.setWindowIcon(icon)
 

@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from faceclock.core.controller import StudyController
@@ -22,10 +23,23 @@ def get_data_dir() -> Path:
     return Path.cwd()
 
 
+def _resolve_app_icon() -> QIcon:
+    meipass = getattr(sys, "_MEIPASS", None)
+    icon_path = (
+        Path(meipass) / "assets" / "icon.png"
+        if meipass
+        else Path(__file__).resolve().parents[2] / "assets" / "icon.png"
+    )
+    return QIcon(str(icon_path)) if icon_path.exists() else QIcon()
+
+
 def main() -> int:
     """Launch the FaceClock desktop application."""
     app = QApplication(sys.argv)
     app.setApplicationName("FaceClock")
+    app_icon = _resolve_app_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
     data_dir = get_data_dir()
     controller = StudyController(
