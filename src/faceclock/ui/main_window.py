@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListView,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -45,6 +44,7 @@ from faceclock.ui.widgets import (
     CockpitClockWidget,
     StageCard,
     StudioCanvas,
+    StyledComboBox,
     ToggleSwitch,
 )
 
@@ -85,25 +85,28 @@ def _build_session_item_widget(rec: StudySessionRecord, theme: UITheme) -> QWidg
     except ValueError:
         date_str = rec.started_at[:16].replace("T", " ")
 
+    is_redsun = theme.style_id == "redsun"
+    date_fg = "#FFFFFF" if is_redsun else theme.text_primary
+    away_fg = "#CBD5E1" if is_redsun else theme.text_secondary
     subj_pill = QLabel(rec.subject.upper())
     subj_pill.setStyleSheet(
         f"background-color: {theme.accent_tint_bg}; color: {theme.accent_light};"
-        f"border: 1px solid {theme.accent_tint_border}; border-radius: 2px;"
-        "padding: 2px 6px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+        f"border: {theme.border_width}px solid {theme.accent_tint_border}; border-radius: {min(8, theme.btn_radius)}px;"
+        "padding: 2px 7px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
         "font-size: 10px; font-weight: 700;"
     )
     date_lbl = QLabel(date_str)
-    date_lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {theme.text_primary};")
+    date_lbl.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {date_fg};")
 
     active_lbl = QLabel(format_duration(rec.active_study_seconds))
     active_lbl.setStyleSheet(
-        "font-family: 'JetBrains Mono', 'Consolas', monospace;"
+        "font-family: 'Cascadia Mono', 'Consolas', monospace;"
         f"font-size: 12px; font-weight: 700; color: {theme.accent_light};"
     )
     away_lbl = QLabel(f"AWY {format_duration(rec.paused_away_seconds)}")
     away_lbl.setStyleSheet(
-        "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-        f"font-size: 10px; color: {theme.text_secondary};"
+        "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+        f"font-size: 11px; color: {away_fg};"
     )
 
     lay.addWidget(subj_pill)
@@ -299,11 +302,8 @@ class MainWindow(QMainWindow):
             "font-family: 'Cascadia Mono', 'Consolas', monospace;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
-        self.subject_combo = QComboBox()
+        self.subject_combo = StyledComboBox()
         self.subject_combo.setMinimumWidth(125)
-        subj_lv = QListView(self.subject_combo)
-        subj_lv.setSpacing(2)
-        self.subject_combo.setView(subj_lv)
         for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(self.controller.config.active_subject)
@@ -405,6 +405,7 @@ class MainWindow(QMainWindow):
         dock.setSpacing(16)
 
         self.hist_card = StageCard(t)
+        self.hist_card.set_dark_ink_in_redsun(True)
         hist_lay = QVBoxLayout(self.hist_card)
         hist_lay.setContentsMargins(18, 14, 22, 16)
         hist_lay.setSpacing(8)
@@ -501,8 +502,9 @@ class MainWindow(QMainWindow):
     def _apply_ui_theme(self, theme_name: str) -> None:
         t = get_theme(theme_name)
         fonts = load_bundled_fonts()
-        disp_ff = fonts["grotesk"] if t.is_brutal else fonts["serif"]
-        body_ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
+        sid = t.style_id
+        disp_ff = fonts["mono"] if sid == "blueprint" else (fonts["grotesk"] if sid in ("brutalist", "technical") else fonts["serif"])
+        body_ff = fonts["mono"] if sid in ("technical", "blueprint") else (fonts["grotesk"] if sid == "brutalist" else fonts["inter"])
         self._theme = t
         self.setStyleSheet(build_studio_qss(theme_name))
         enable_windows_acrylic(int(self.winId()), is_dark=t.is_dark)
@@ -515,9 +517,9 @@ class MainWindow(QMainWindow):
         self.settings_view.apply_theme(theme_name)
         self.cockpit_clock.set_theme(t)
         self.pipeline_strip.set_theme(t)
-        disabled_fg = "#6B7280" if t.is_brutal else "#94A3B8"
-        disabled_bg = "#E5E7EB" if t.is_brutal else "#E2E8F0"
-        disabled_bd = "#9CA3AF" if t.is_brutal else "#CBD5E1"
+        disabled_fg = "#5C85AD" if t.is_dark else ("#6B7280" if t.is_brutal else "#94A3B8")
+        disabled_bg = "#002244" if t.is_dark else ("#E5E7EB" if t.is_brutal else "#E2E8F0")
+        disabled_bd = "#3A648F" if t.is_dark else ("#9CA3AF" if t.is_brutal else "#CBD5E1")
         self.start_btn.setStyleSheet(
             f"""
             QPushButton {{
@@ -537,30 +539,30 @@ class MainWindow(QMainWindow):
             }}
             """
         )
-        self.preview_chk.set_theme_colors(t.accent_dark, t.is_dark, t.is_brutal)
+        self.preview_chk.set_theme_colors(t.accent_light if sid in ("technical", "blueprint", "redsun") else t.accent_dark, t.is_dark, t.is_brutal)
         self.brand_lbl.setStyleSheet(
-            f"font-family: '{disp_ff}', sans-serif; font-size: {20 if t.is_brutal else 26}px;"
-            f"font-weight: {800 if t.is_brutal else 400}; color: {t.text_primary};"
+            f"font-family: '{disp_ff}', sans-serif; font-size: {20 if sid in ('brutalist', 'technical', 'blueprint') else 26}px;"
+            f"font-weight: {800 if sid in ('brutalist', 'technical', 'blueprint') else 400}; color: {t.text_primary};"
         )
         self.inline_telemetry.setAlignment(
-            Qt.AlignmentFlag.AlignLeft if t.is_brutal else Qt.AlignmentFlag.AlignCenter
+            Qt.AlignmentFlag.AlignCenter if sid in ("editorial", "blueprint") else Qt.AlignmentFlag.AlignLeft
         )
-        if t.is_brutal:
-            self.cam_footer_bar.setStyleSheet(
-                "QFrame#camFooter { background-color: #171E19; border-radius: 6px; }"
-            )
-            foot_fg = "#FFFFFF"
-            foot_sub = "#B7C6C2"
+        if sid == "brutalist":
+            self.cam_footer_bar.setStyleSheet("QFrame#camFooter { background-color: #171E19; border-radius: 6px; }")
+            foot_fg, foot_sub = "#FFFFFF", "#B7C6C2"
+        elif sid == "technical":
+            self.cam_footer_bar.setStyleSheet("QFrame#camFooter { background-color: #1A3C2B; border-radius: 2px; }")
+            foot_fg, foot_sub = "#FFFFFF", "#9EFFBF"
+        elif sid == "blueprint":
+            self.cam_footer_bar.setStyleSheet("QFrame#camFooter { background-color: #002244; border: 1px solid #5E8EC2; border-radius: 2px; }")
+            foot_fg, foot_sub = "#00FFFF", "#99CCFF"
         else:
-            self.cam_footer_bar.setStyleSheet(
-                "QFrame#camFooter { background: transparent; border: none; }"
-            )
-            foot_fg = t.text_primary
-            foot_sub = t.text_secondary
+            self.cam_footer_bar.setStyleSheet("QFrame#camFooter { background: transparent; border: none; }")
+            foot_fg, foot_sub = t.text_primary, t.text_secondary
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.sage_bg if t.is_brutal else '#FFFFFF'};"
+            f"background-color: {t.sage_bg if sid in ('brutalist', 'technical', 'redsun') else ('#002850' if sid == 'blueprint' else '#FFFFFF')};"
             f"border: {t.border_width}px solid {t.well_border};"
-            f"border-radius: {10 if t.is_brutal else 14}px;"
+            f"border-radius: {min(14, t.btn_radius)}px;"
             f"padding: 5px 12px; font-family: '{body_ff}', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_primary};"
         )
@@ -568,10 +570,17 @@ class MainWindow(QMainWindow):
             f"font-family: '{body_ff}', sans-serif; font-size: 12px;"
             f"font-weight: 700; color: {t.text_primary};"
         )
+        hist_fg = "#FFFFFF" if sid == "redsun" else t.text_primary
+        hist_sub = "#CBD5E1" if sid == "redsun" else t.text_secondary
         self.hist_title.setStyleSheet(
             f"font-family: '{body_ff}', sans-serif; font-size: 12px;"
-            f"font-weight: 700; color: {t.text_primary};"
+            f"font-weight: 700; color: {hist_fg};"
         )
+        self.session_count_lbl.setStyleSheet(
+            f"font-family: '{body_ff}', sans-serif;"
+            f"font-size: 11px; color: {hist_sub};"
+        )
+        self.sessions_list.setStyleSheet(f"QListWidget {{ color: {hist_sub}; background: transparent; border: none; }}")
         self.goal_lbl.setStyleSheet(
             f"font-family: '{body_ff}', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
@@ -790,7 +799,16 @@ class MainWindow(QMainWindow):
         fonts = load_bundled_fonts()
         ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
         away_reason = snap.pause_reason or "Away"
-        if t.is_brutal:
+        if t.style_id == "blueprint":
+            badge_styles = {
+                StudyState.IDLE: ("STBY · READY", "#002850", "#99CCFF", "#00FFFF", "STBY"),
+                StudyState.STUDYING: ("SYS · STUDYING", "#002850", "#00FFFF", "#00FFFF", "REC"),
+                StudyState.PAUSED_AWAY: (f"PAUSED · {away_reason.upper()}", "#002850", "#FFE17C", "#00FFFF", "AWAY"),
+                StudyState.PAUSED_BLOCKED_APP: (f"BLOCKED · {(snap.blocked_reason or 'DISTRACTION').upper()}", "#002850", "#FF3333", "#FF3333", "BLK"),
+                StudyState.PAUSED_MANUAL: ("HOLD · MANUAL", "#002850", "#99CCFF", "#00FFFF", "HOLD"),
+            }
+            bd_col = ""
+        elif t.is_brutal:
             badge_styles = {
                 StudyState.IDLE: ("STBY · READY", t.sage_bg, "#000000", "#000000", "STBY"),
                 StudyState.STUDYING: ("STUDYING · ON TASK", t.sage_bg, "#000000", "#000000", "REC"),
@@ -808,13 +826,13 @@ class MainWindow(QMainWindow):
         else:
             badge_styles = {
                 StudyState.IDLE: ("STBY · READY", t.well_bg, t.text_secondary, t.accent_light, "STBY"),
-                StudyState.STUDYING: ("STUDYING · ON TASK", "#ECFDF5", "#047857", "#0F172A", "REC"),
-                StudyState.PAUSED_AWAY: (f"PAUSED · {away_reason.upper()}", "#FFFBEB", "#B45309", "#0F172A", "AWAY"),
+                StudyState.STUDYING: ("STUDYING · ON TASK", "#ECFDF5", "#047857", t.accent_light, "REC"),
+                StudyState.PAUSED_AWAY: (f"PAUSED · {away_reason.upper()}", "#FFFBEB", "#B45309", t.accent_light, "AWAY"),
                 StudyState.PAUSED_BLOCKED_APP: (
                     f"BLOCKED · {(snap.blocked_reason or 'DISTRACTION').upper()}",
                     "#FEF2F2",
                     "#B91C1C",
-                    "#0F172A",
+                    t.accent_light,
                     "BLK",
                 ),
                 StudyState.PAUSED_MANUAL: ("HOLD · MANUAL PAUSE", t.well_bg, t.text_secondary, t.text_secondary, "HOLD"),
@@ -825,7 +843,7 @@ class MainWindow(QMainWindow):
         self.status_badge.setToolTip(snap.ai_status)
         self.status_badge.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border: {t.border_width}px solid {bd_col or fg};"
-            f"border-radius: {8 if t.is_brutal else 12}px; padding: 4px 10px;"
+            f"border-radius: {min(12, t.btn_radius)}px; padding: 4px 10px;"
             f"font-family: '{ff}', sans-serif; font-weight: 700; font-size: 10px;"
         )
         self.cockpit_clock.set_state_display(

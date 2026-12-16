@@ -35,7 +35,7 @@ from faceclock.config import (
     AppConfig,
 )
 from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
-from faceclock.ui.widgets import StageCard, ToggleSwitch
+from faceclock.ui.widgets import StageCard, StyledComboBox, ToggleSwitch
 
 
 class _NoWheelFilter(QObject):
@@ -157,9 +157,6 @@ class SettingsView(QWidget):
         ):
             combo.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             combo.installEventFilter(self._no_wheel_filter)
-            lv = QListView(combo)
-            lv.setSpacing(2)
-            combo.setView(lv)
             combo.currentIndexChanged.connect(self._emit_save)
 
         for chk in (
@@ -237,7 +234,7 @@ class SettingsView(QWidget):
         # Group 1: Detection & Camera
         cam_card, cam_lay = self._make_group_card("Detection & Camera")
 
-        self.mode_combo = QComboBox()
+        self.mode_combo = StyledComboBox()
         self.mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.mode_combo.setMinimumContentsLength(18)
         self.mode_combo.addItem("AI Attention + Presence (MediaPipe + YuNet)", "landmarker")
@@ -265,7 +262,7 @@ class SettingsView(QWidget):
         src_row.setSpacing(8)
         src_lbl = QLabel("Camera Source:")
         src_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.source_mode_combo = QComboBox()
+        self.source_mode_combo = StyledComboBox()
         self.source_mode_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.source_mode_combo.setMinimumContentsLength(16)
         self.source_mode_combo.addItem("USB / Built-in Webcam", "usb")
@@ -310,7 +307,7 @@ class SettingsView(QWidget):
         cam_row.setSpacing(8)
         cam_lbl = QLabel("Primary Camera:")
         cam_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.camera_combo = QComboBox()
+        self.camera_combo = StyledComboBox()
         refresh_cam_btn = QPushButton("Refresh")
         refresh_cam_btn.setFixedWidth(74)
         refresh_cam_btn.clicked.connect(self._refresh_cameras)
@@ -327,7 +324,7 @@ class SettingsView(QWidget):
         backup_row.setSpacing(8)
         backup_lbl = QLabel("Backup (5s fallback):")
         backup_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.backup_camera_combo = QComboBox()
+        self.backup_camera_combo = StyledComboBox()
         test_bkp_btn = QPushButton("Test")
         test_bkp_btn.setFixedWidth(60)
         test_bkp_btn.clicked.connect(lambda: self._test_camera_role("backup"))
@@ -460,7 +457,7 @@ class SettingsView(QWidget):
         theme_row = QHBoxLayout()
         theme_lbl = QLabel("Theme:")
         theme_lbl.setStyleSheet("font-weight: 600; font-size: 12px;")
-        self.theme_combo = QComboBox()
+        self.theme_combo = StyledComboBox()
         for name in THEMES.keys():
             self.theme_combo.addItem(name)
         self.theme_combo.setCurrentText(config.theme if config.theme in THEMES else "Minimalist Editorial")
@@ -530,7 +527,7 @@ class SettingsView(QWidget):
 
         prof_row = QHBoxLayout()
         prof_lbl = QLabel("Focus Profile:")
-        self.profile_combo = QComboBox()
+        self.profile_combo = StyledComboBox()
         for name in (*FOCUS_PROFILES.keys(), "Custom"):
             self.profile_combo.addItem(name)
         self.profile_combo.setCurrentText(config.active_profile)

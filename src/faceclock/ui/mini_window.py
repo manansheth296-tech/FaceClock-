@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QMouseEvent, QShowEvent
+from PySide6.QtCore import QPoint, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from faceclock.core.controller import UIStateSnapshot, format_duration
 from faceclock.core.state_machine import StudyState
-from faceclock.ui.glass_theme import enable_windows_acrylic, get_theme, load_bundled_fonts
+from faceclock.ui.glass_theme import get_theme, load_bundled_fonts
 
 
 def _format_short_hm(seconds: float) -> str:
@@ -37,14 +37,19 @@ class MiniClockWindow(QWidget):
     def __init__(self, always_on_top: bool = True, theme_name: str = "Minimalist Editorial") -> None:
         super().__init__()
         self.setWindowTitle("FaceClock Mini")
-        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window
+        flags = (
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.NoDropShadowWindowHint
+            | Qt.WindowType.Window
+        )
         if always_on_top:
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(320, 114)
+        self.setFixedSize(336, 118)
         self._drag_pos: QPoint | None = None
         self._theme = get_theme(theme_name)
+        self._border_color = self._theme.card_border
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -108,19 +113,19 @@ class MiniClockWindow(QWidget):
         self._apply_card_style(self._theme.card_border)
 
     def _apply_card_style(self, border_color: str) -> None:
+        self._border_color = border_color
         t = self._theme
         fonts = load_bundled_fonts()
-        body_ff = fonts["grotesk"] if t.is_brutal else fonts["inter"]
-        disp_ff = fonts["grotesk"] if t.is_brutal else fonts["serif"]
-        disabled_fg = "#6B7280" if t.is_brutal else "#94A3B8"
-        card_bg = "#FFE17C" if t.is_brutal else t.card_top
+        body_ff = fonts["mono"] if t.style_id in ("technical", "blueprint") else (fonts["grotesk"] if t.is_brutal else fonts["inter"])
+        disp_ff = fonts["mono"] if t.style_id == "blueprint" else (fonts["grotesk"] if t.is_brutal or t.style_id == "technical" else fonts["serif"])
+        disabled_fg = "#5C85AD" if t.is_dark else ("#6B7280" if t.is_brutal else "#94A3B8")
         bw = t.border_width
+        br = min(14, t.btn_radius) if t.style_id in ("editorial", "redsun") else t.btn_radius
         self.card.setStyleSheet(
             f"""
             QFrame#miniCard {{
-                background-color: {card_bg};
-                border: {bw}px solid {border_color};
-                border-radius: {t.card_radius}px;
+                background: transparent;
+                border: none;
             }}
             QLabel {{
                 background: transparent;
@@ -132,8 +137,8 @@ class MiniClockWindow(QWidget):
                 background-color: {t.btn_bg};
                 color: {t.text_primary};
                 border: {bw}px solid {t.btn_border};
-                border-radius: {t.btn_radius}px;
-                padding: 3px 8px;
+                border-radius: {br}px;
+                padding: 3px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }}
@@ -156,22 +161,31 @@ class MiniClockWindow(QWidget):
         )
         self.time_label.setStyleSheet(
             f"font-family: '{disp_ff}', 'Georgia', serif;"
-            f"font-size: {24 if t.is_brutal else 28}px; font-weight: {800 if t.is_brutal else 400}; color: {t.text_primary};"
+            f"font-size: {24 if t.is_brutal or t.style_id in ('technical', 'blueprint') else 28}px;"
+            f"font-weight: {800 if t.is_brutal or t.style_id in ('technical', 'blueprint') else 400};"
+            f"color: {t.text_primary};"
         )
         self.today_pill.setStyleSheet(
             f"font-family: '{body_ff}', sans-serif;"
             f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
         )
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        t = self._theme
+        r = 2.0 if t.style_id in ("technical", "blueprint") else (12.0 if t.is_brutal else 22.0)
+        bg = QColor("#FFE17C") if t.is_brutal else QColor(t.card_top)
+        bw = float(t.border_width)
+        rect = QRectF(bw / 2.0 + 0.5, bw / 2.0 + 0.5, self.width() - bw - 1.0, self.height() - bw - 1.0)
+        painter.setBrush(bg)
+        painter.setPen(QPen(QColor(self._border_color), bw))
+        painter.drawRoundedRect(rect, r, r)
 
     def set_theme(self, theme_name: str) -> None:
         self._theme = get_theme(theme_name)
         self._apply_card_style(self._theme.card_border)
-        if self.isVisible():
-            enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
-
-    def showEvent(self, event: QShowEvent) -> None:
-        super().showEvent(event)
-        enable_windows_acrylic(int(self.winId()), is_dark=self._theme.is_dark)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
