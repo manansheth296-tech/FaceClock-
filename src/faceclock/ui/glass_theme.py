@@ -235,10 +235,11 @@ QFrame#segmentedBar {{
 }}
 QPushButton#segBtn {{
     background: transparent;
-    border: 1px solid transparent;
-    border-radius: {8 if t.is_brutal else 16}px;
-    padding: 6px 20px;
-    min-height: 20px;
+    border: none;
+    border-bottom: {3 if t.is_brutal else 2}px solid transparent;
+    border-radius: 0px;
+    padding: 8px 14px;
+    min-height: 22px;
     color: {t.text_secondary};
     font-size: 13px;
     font-weight: {700 if t.is_brutal else 500};
@@ -248,10 +249,11 @@ QPushButton#segBtn:hover {{
     color: {t.text_primary};
 }}
 QPushButton#segBtn[active="true"] {{
-    background-color: {seg_active_bg};
-    color: {seg_active_fg};
-    border: 1px solid {seg_active_bg};
-    border-radius: {8 if t.is_brutal else 16}px;
+    background: transparent;
+    color: {t.text_primary};
+    border: none;
+    border-bottom: {3 if t.is_brutal else 2}px solid {t.text_primary};
+    border-radius: 0px;
     font-weight: 700;
 }}
 QFrame#stageSurface, QFrame#sectionCard {{
@@ -321,8 +323,9 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
     background-color: #FFFFFF;
     color: {t.text_primary};
     border: {bw}px solid {t.card_border};
-    border-radius: {10 if t.is_brutal else 12}px;
-    padding: 6px 10px;
+    border-radius: {10 if t.is_brutal else 16}px;
+    padding: 6px 14px;
+    min-height: 18px;
     font-size: 12px;
     font-weight: {600 if t.is_brutal else 500};
 }}
@@ -330,8 +333,11 @@ QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTe
     border-color: {t.accent_dark};
 }}
 QComboBox::drop-down {{
-    border: none;
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
     width: 24px;
+    border: none;
+    background: transparent;
 }}
 QComboBox QAbstractItemView {{
     background-color: #FFFFFF;

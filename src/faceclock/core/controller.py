@@ -168,18 +168,46 @@ class PresenceWorker(QThread):
     def _connect_with_timeout(
         self, source: int | str, timeout_seconds: float
     ) -> tuple[cv2.VideoCapture | None, np.ndarray | None]:
-        deadline = time.monotonic() + max(1.0, timeout_seconds)
-        cap: cv2.VideoCapture | None = None
-        while self._running and time.monotonic() < deadline:
-            if cap is None:
-                cap = self._open_camera(source)
+        """Open camera and grab a valid first frame within a hard wall-clock timeout."""
+        import threading
+
+        timeout = max(1.0, float(timeout_seconds))
+        deadline = time.monotonic() + timeout
+        result: dict[str, object] = {"cap": None, "frame": None, "done": False}
+
+        def _probe() -> None:
+            cap: cv2.VideoCapture | None = None
+            try:
+                while self._running and time.monotonic() < deadline:
+                    if cap is None:
+                        cap = self._open_camera(source)
+                    if cap is not None:
+                        ok, frame = cap.read()
+                        if self._is_valid_frame(ok, frame):
+                            result["cap"] = cap
+                            result["frame"] = frame
+                            result["done"] = True
+                            return
+                    time.sleep(0.15)
+            except Exception:
+                pass
             if cap is not None:
-                ok, frame = cap.read()
-                if self._is_valid_frame(ok, frame):
-                    return cap, frame
-            time.sleep(0.2)
-        if cap is not None:
-            cap.release()
+                try:
+                    cap.release()
+                except Exception:
+                    pass
+            result["done"] = True
+
+        t = threading.Thread(target=_probe, daemon=True)
+        t.start()
+        while not result["done"] and self._running:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            t.join(timeout=min(0.25, remaining))
+
+        if result["cap"] is not None and result["frame"] is not None:
+            return result["cap"], result["frame"]  # type: ignore[return-value]
         return None, None
 
     def run(self) -> None:

@@ -193,14 +193,14 @@ class MainWindow(QMainWindow):
         t = self._theme
         bar = QFrame()
         bar.setObjectName("topHeader")
-        bar.setFixedHeight(58)
+        bar.setFixedHeight(60)
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(20, 8, 20, 8)
+        lay.setContentsMargins(24, 8, 24, 8)
         lay.setSpacing(12)
 
-        # Left: Brand + Icon
+        # Left: Brand + Icon (no V4 box)
         brand_row = QHBoxLayout()
-        brand_row.setSpacing(8)
+        brand_row.setSpacing(10)
         meipass = getattr(sys, "_MEIPASS", None)
         logo_path = (
             Path(meipass) / "assets" / "icon.png"
@@ -220,28 +220,15 @@ class MainWindow(QMainWindow):
             )
             brand_row.addWidget(logo_lbl)
         self.brand_lbl = QLabel("FaceClock")
-        self.brand_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; letter-spacing: 0.3px; color: {t.text_primary};"
-        )
-        self.ver_badge = QLabel("V4")
-        self.ver_badge.setStyleSheet(
-            f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 5px;"
-            "padding: 1px 6px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            "font-size: 9px; font-weight: 700;"
-        )
         brand_row.addWidget(self.brand_lbl)
-        brand_row.addWidget(self.ver_badge)
         lay.addLayout(brand_row)
 
         lay.addStretch()
 
-        # Center: Segmented Navigation Pill
-        seg_wrap = QFrame()
-        seg_wrap.setObjectName("segmentedBar")
-        seg_lay = QHBoxLayout(seg_wrap)
-        seg_lay.setContentsMargins(4, 4, 4, 4)
-        seg_lay.setSpacing(4)
+        # Center: Continuous underline navigation links (no outer box)
+        nav_row = QHBoxLayout()
+        nav_row.setContentsMargins(0, 0, 0, 0)
+        nav_row.setSpacing(16)
         for idx, (label, tip) in enumerate(
             (
                 ("Focus", "Focus Studio (Ctrl+1)"),
@@ -254,30 +241,16 @@ class MainWindow(QMainWindow):
             btn.setToolTip(tip)
             btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
             self._nav_buttons.append(btn)
-            seg_lay.addWidget(btn)
-        lay.addWidget(seg_wrap)
+            nav_row.addWidget(btn)
+        lay.addLayout(nav_row)
 
         lay.addStretch()
 
-        # Right: Today + Streak pill & Mini HUD toggle
-        summary_well = QFrame()
-        summary_well.setObjectName("glassWell")
-        s_lay = QHBoxLayout(summary_well)
-        s_lay.setContentsMargins(10, 5, 10, 5)
-        s_lay.setSpacing(8)
+        # Right: Subtle Today/Streak text + Mini HUD pill
         self.rail_today_lbl = QLabel("TODAY 00:00:00")
-        self.rail_today_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 11px; font-weight: 700; color: {t.accent_light};"
-        )
-        self.rail_streak_lbl = QLabel("0d streak")
-        self.rail_streak_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 11px; font-weight: 600; color: {t.text_secondary};"
-        )
-        s_lay.addWidget(self.rail_today_lbl)
-        s_lay.addWidget(self.rail_streak_lbl)
-        lay.addWidget(summary_well)
+        self.rail_streak_lbl = QLabel("· 0d streak")
+        lay.addWidget(self.rail_today_lbl)
+        lay.addWidget(self.rail_streak_lbl)
 
         self.mini_btn = QPushButton("Mini HUD")
         self.mini_btn.setToolTip("Pop-out Mini Clock (Ctrl+M)")
@@ -303,11 +276,12 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(16)
 
-        # Hero Focus Stage (scales cleanly up to 1320px alongside the dock)
+        # Hero Focus Stage (transparent in Editorial, bold card in Brutalist)
         self.hero_card = StageCard(t)
+        self.hero_card.set_transparent_in_editorial(True)
         hero_lay = QVBoxLayout(self.hero_card)
-        hero_lay.setContentsMargins(28, 20, 32, 24)
-        hero_lay.setSpacing(14)
+        hero_lay.setContentsMargins(28, 14, 32, 18)
+        hero_lay.setSpacing(12)
 
         # Top row inside stage: Status Pill + Context Selectors
         hero_hdr = QHBoxLayout()
@@ -478,21 +452,16 @@ class MainWindow(QMainWindow):
         self.camera_viewport.resized.connect(self.controller.set_preview_size)
         prev_lay.addWidget(self.camera_viewport, stretch=1)
 
-        prev_foot = QHBoxLayout()
+        self.cam_footer_bar = QFrame()
+        self.cam_footer_bar.setObjectName("camFooter")
+        prev_foot = QHBoxLayout(self.cam_footer_bar)
+        prev_foot.setContentsMargins(10, 6, 10, 6)
         self.ai_label = QLabel("Sensor idle")
-        self.ai_label.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 700; color: {t.accent_light};"
-        )
-        self.priv_note_lbl = QLabel("LOCAL ONLY")
-        self.priv_note_lbl.setStyleSheet(
-            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
-            f"font-size: 10px; color: {t.text_secondary};"
-        )
+        self.priv_note_lbl = QLabel("LOCAL ONLY · POSE+FACE")
         prev_foot.addWidget(self.ai_label)
         prev_foot.addStretch()
         prev_foot.addWidget(self.priv_note_lbl)
-        prev_lay.addLayout(prev_foot)
+        prev_lay.addWidget(self.cam_footer_bar)
 
         dock.addWidget(self.preview_card, stretch=4)
         root.addLayout(dock, stretch=4)
@@ -566,19 +535,28 @@ class MainWindow(QMainWindow):
         )
         self.preview_chk.set_theme_colors(t.accent_dark, t.is_dark, t.is_brutal)
         self.brand_lbl.setStyleSheet(
-            f"font-family: '{disp_ff}', sans-serif; font-size: {18 if t.is_brutal else 22}px;"
+            f"font-family: '{disp_ff}', sans-serif; font-size: {20 if t.is_brutal else 26}px;"
             f"font-weight: {800 if t.is_brutal else 400}; color: {t.text_primary};"
         )
-        self.ver_badge.setStyleSheet(
-            f"background-color: {t.sage_bg}; color: {t.text_primary};"
-            f"border: {t.border_width}px solid {t.card_border}; border-radius: 6px;"
-            f"padding: 2px 7px; font-family: '{body_ff}', sans-serif;"
-            "font-size: 9px; font-weight: 700;"
+        self.inline_telemetry.setAlignment(
+            Qt.AlignmentFlag.AlignLeft if t.is_brutal else Qt.AlignmentFlag.AlignCenter
         )
+        if t.is_brutal:
+            self.cam_footer_bar.setStyleSheet(
+                "QFrame#camFooter { background-color: #171E19; border-radius: 6px; }"
+            )
+            foot_fg = "#FFFFFF"
+            foot_sub = "#B7C6C2"
+        else:
+            self.cam_footer_bar.setStyleSheet(
+                "QFrame#camFooter { background: transparent; border: none; }"
+            )
+            foot_fg = t.text_primary
+            foot_sub = t.text_secondary
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.sage_bg if t.is_brutal else t.well_bg};"
+            f"background-color: {t.sage_bg if t.is_brutal else '#FFFFFF'};"
             f"border: {t.border_width}px solid {t.well_border};"
-            f"border-radius: {10 if t.is_brutal else 12}px;"
+            f"border-radius: {10 if t.is_brutal else 14}px;"
             f"padding: 5px 12px; font-family: '{body_ff}', sans-serif;"
             f"font-size: 11px; font-weight: 600; color: {t.text_primary};"
         )
@@ -612,11 +590,11 @@ class MainWindow(QMainWindow):
         )
         self.ai_label.setStyleSheet(
             f"font-family: '{body_ff}', sans-serif;"
-            f"font-size: 10px; font-weight: 700; color: {t.text_primary};"
+            f"font-size: 10px; font-weight: 700; color: {foot_fg};"
         )
         self.priv_note_lbl.setStyleSheet(
             f"font-family: '{body_ff}', sans-serif;"
-            f"font-size: 10px; font-weight: 600; color: {t.text_secondary};"
+            f"font-size: 10px; font-weight: 600; color: {foot_sub};"
         )
         self.camera_viewport.set_theme(t)
         if self._recent_records:

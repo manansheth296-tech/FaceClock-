@@ -61,21 +61,28 @@ class StudioCanvas(QWidget):
 
 
 class StageCard(QFrame):
-    """Card surface: 2px black border + 6px hard offset shadow (Brutalist) or soft hairline (Editorial)."""
+    """Card surface: 2px black border + 6px hard offset shadow (Brutalist) or hairline (Editorial)."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
+        self._transparent_in_editorial = False
+
+    def set_transparent_in_editorial(self, enabled: bool) -> None:
+        self._transparent_in_editorial = enabled
+        self.update()
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        if not self._theme.is_brutal and self._transparent_in_editorial:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         if self._theme.is_brutal:
-            off = 6.0
+            off = 7.0
             r = float(self._theme.card_radius)
             card_w = max(10.0, self.width() - off - 1.0)
             card_h = max(10.0, self.height() - off - 1.0)
@@ -105,10 +112,12 @@ class ChronometerRing(QWidget):
         self._display_progress = 0.0
         self._color = QColor(theme.accent_light)
         self._center_label = "0%"
+        self._time_text = "00:00:00"
+        self._goal_text = "0% Daily Goal"
         self._anim = QPropertyAnimation(self, b"display_progress", self)
         self._anim.setDuration(260)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.setFixedSize(124, 124)
+        self.set_theme(theme)
 
     def _get_display_progress(self) -> float:
         return self._display_progress
@@ -121,12 +130,24 @@ class ChronometerRing(QWidget):
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
+        if theme.is_brutal:
+            self.setFixedSize(164, 164)
+        else:
+            self.setFixedSize(204, 204)
         self.update()
 
-    def set_value(self, progress: float, color_hex: str) -> None:
+    def set_value(
+        self,
+        progress: float,
+        color_hex: str,
+        time_text: str = "00:00:00",
+        goal_text: str = "0% Daily Goal",
+    ) -> None:
         target = max(0.0, min(1.0, float(progress)))
         self._color = QColor(color_hex)
         self._center_label = f"{int(round(target * 100))}%"
+        self._time_text = time_text
+        self._goal_text = goal_text
         if abs(target - self._progress) > 0.002:
             self._progress = target
             self._anim.stop()
@@ -146,121 +167,126 @@ class ChronometerRing(QWidget):
         cx, cy = self.width() / 2.0, self.height() / 2.0
 
         if self._theme.is_brutal:
-            arc_r = size / 2.0 - 14.0
+            arc_r = size / 2.0 - 16.0
             arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
-            # Chunky Neo-Brutalist track (#B7C6C2) with black outline
-            painter.setPen(QPen(QColor("#000000"), 14.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            painter.setPen(QPen(QColor("#000000"), 18.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
             painter.drawEllipse(arc_rect)
-            painter.setPen(QPen(QColor("#B7C6C2"), 10.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+            painter.setPen(QPen(QColor("#B7C6C2"), 13.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
             painter.drawEllipse(arc_rect)
             if self._display_progress > 0.004:
                 span = -int(round(self._display_progress * 360.0 * 16.0))
-                painter.setPen(QPen(QColor("#FFE17C"), 10.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+                painter.setPen(QPen(QColor("#FFE17C"), 13.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
                 painter.drawArc(arc_rect, 90 * 16, span)
 
             painter.setPen(QColor("#000000"))
-            painter.setFont(QFont(fonts["grotesk"], 16, QFont.Weight.Bold))
+            painter.setFont(QFont(fonts["grotesk"], 22, QFont.Weight.Bold))
             painter.drawText(
-                QRectF(0, cy - 17, self.width(), 22),
+                QRectF(0, cy - 22, self.width(), 28),
                 Qt.AlignmentFlag.AlignCenter,
                 self._center_label,
             )
-            painter.setFont(QFont(fonts["grotesk"], 7, QFont.Weight.Bold))
+            painter.setFont(QFont(fonts["grotesk"], 8, QFont.Weight.Bold))
             painter.drawText(
-                QRectF(0, cy + 7, self.width(), 14),
+                QRectF(0, cy + 8, self.width(), 16),
                 Qt.AlignmentFlag.AlignCenter,
                 "DAILY GOAL",
             )
         else:
             arc_r = size / 2.0 - 10.0
             arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
-            track_pen = QPen(QColor("#E2E8F0"), 4.0)
+            track_pen = QPen(QColor("#DCE4EC"), 3.5)
             track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             painter.setPen(track_pen)
             painter.drawEllipse(arc_rect)
 
             if self._display_progress > 0.004:
-                sweep_pen = QPen(QColor("#0F172A"), 4.5)
+                sweep_pen = QPen(QColor("#0F172A"), 4.0)
                 sweep_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 painter.setPen(sweep_pen)
                 span = -int(round(self._display_progress * 360.0 * 16.0))
                 painter.drawArc(arc_rect, 90 * 16, span)
 
             painter.setPen(QColor("#0F172A"))
-            painter.setFont(QFont(fonts["serif"], 20, QFont.Weight.Normal))
+            painter.setFont(QFont(fonts["serif"], 34, QFont.Weight.Normal))
             painter.drawText(
-                QRectF(0, cy - 19, self.width(), 24),
+                QRectF(0, cy - 34, self.width(), 44),
                 Qt.AlignmentFlag.AlignCenter,
-                self._center_label,
+                self._time_text,
             )
-            painter.setPen(QColor("#475569"))
-            painter.setFont(QFont(fonts["inter"], 7, QFont.Weight.Medium))
+            painter.setPen(QColor("#64748B"))
+            painter.setFont(QFont(fonts["inter"], 9, QFont.Weight.Medium))
             painter.drawText(
-                QRectF(0, cy + 7, self.width(), 14),
+                QRectF(0, cy + 16, self.width(), 18),
                 Qt.AlignmentFlag.AlignCenter,
-                "DAILY GOAL",
+                self._goal_text,
             )
 
 
 class CockpitClockWidget(QWidget):
-    """Hero chronometer readout: circular progress dial + large display timer."""
+    """Hero chronometer readout matching Editorial (ring-centered) & Brutalist (split) mockups."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
-        root = QHBoxLayout(self)
-        root.setContentsMargins(0, 4, 0, 4)
-        root.setSpacing(22)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
 
-        self.meter = ChronometerRing(theme)
-        root.addWidget(self.meter)
+        self.editorial_title = QLabel("Focus Studio")
+        self.editorial_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.addWidget(self.editorial_title)
 
-        right = QVBoxLayout()
-        right.setContentsMargins(0, 4, 0, 4)
-        right.setSpacing(2)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 2, 0, 2)
+        row.setSpacing(24)
+
+        self.left_col = QWidget()
+        left_lay = QVBoxLayout(self.left_col)
+        left_lay.setContentsMargins(0, 4, 0, 4)
+        left_lay.setSpacing(2)
 
         self.state_code_lbl = QLabel("SESSION · STANDBY")
-        right.addWidget(self.state_code_lbl)
+        left_lay.addWidget(self.state_code_lbl)
 
         self.time_lbl = QLabel("00:00:00")
-        right.addWidget(self.time_lbl)
+        left_lay.addWidget(self.time_lbl)
 
         self.sub_lbl = QLabel("General · 0% daily goal")
-        right.addWidget(self.sub_lbl)
-        right.addStretch()
+        left_lay.addWidget(self.sub_lbl)
+        left_lay.addStretch()
 
-        root.addLayout(right, stretch=1)
+        self.meter = ChronometerRing(theme)
+
+        row.addWidget(self.left_col, stretch=1)
+        row.addWidget(self.meter, alignment=Qt.AlignmentFlag.AlignCenter)
+        outer.addLayout(row)
         self.set_theme(theme)
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
         fonts = load_bundled_fonts()
         if theme.is_brutal:
+            self.editorial_title.setVisible(False)
+            self.left_col.setVisible(True)
             self.state_code_lbl.setStyleSheet(
                 f"color: #171E19; font-family: '{fonts['grotesk']}', sans-serif;"
                 "font-size: 11px; font-weight: 700; letter-spacing: 0.8px;"
             )
             self.time_lbl.setStyleSheet(
                 f"font-family: '{fonts['grotesk']}', 'Consolas', monospace;"
-                "font-size: 46px; font-weight: 800; color: #000000;"
+                "font-size: 56px; font-weight: 800; color: #000000;"
             )
             self.sub_lbl.setStyleSheet(
                 f"font-family: '{fonts['grotesk']}', sans-serif;"
-                "font-size: 12px; font-weight: 600; color: #171E19;"
+                "font-size: 13px; font-weight: 600; color: #171E19;"
             )
         else:
-            self.state_code_lbl.setStyleSheet(
-                f"color: #475569; font-family: '{fonts['inter']}', sans-serif;"
-                "font-size: 10px; font-weight: 600; letter-spacing: 1.2px;"
-            )
-            self.time_lbl.setStyleSheet(
+            self.editorial_title.setVisible(True)
+            self.editorial_title.setStyleSheet(
                 f"font-family: '{fonts['serif']}', 'Georgia', serif;"
-                "font-size: 52px; font-weight: 400; color: #0F172A;"
+                "font-size: 36px; font-weight: 400; color: #0F172A;"
             )
-            self.sub_lbl.setStyleSheet(
-                f"font-family: '{fonts['inter']}', sans-serif;"
-                "font-size: 12px; font-weight: 500; color: #475569;"
-            )
+            self.left_col.setVisible(False)
         self.meter.set_theme(theme)
 
     def set_state_display(
@@ -274,7 +300,8 @@ class CockpitClockWidget(QWidget):
         self.time_lbl.setText(time_text)
         self.sub_lbl.setText(sub_text)
         self.state_code_lbl.setText(f"SESSION · {state_code}")
-        self.meter.set_value(progress, accent_hex)
+        pct_text = f"{int(round(max(0.0, min(1.0, progress)) * 100))}% Daily Goal"
+        self.meter.set_value(progress, accent_hex, time_text=time_text, goal_text=pct_text)
 
 
 class AIPipelineStrip(QFrame):
