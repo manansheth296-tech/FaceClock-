@@ -385,9 +385,13 @@ class ToggleSwitch(QAbstractButton):
         self._anim.start()
 
     def sizeHint(self) -> QSize:
-        fm = self.fontMetrics()
-        text_w = fm.horizontalAdvance(self.text()) + (12 if self.text() else 0)
-        return QSize(40 + text_w, 24)
+        fonts = load_bundled_fonts()
+        ff = fonts["grotesk"] if self._is_brutal else fonts["inter"]
+        from PySide6.QtGui import QFontMetrics
+
+        fm = QFontMetrics(QFont(ff, 9, QFont.Weight.DemiBold))
+        text_w = fm.horizontalAdvance(self.text()) + (18 if self.text() else 0)
+        return QSize(42 + text_w, 24)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)

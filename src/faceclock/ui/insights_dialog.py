@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from faceclock.core.controller import StudyController, format_duration
 from faceclock.storage.database import DailyStudyStat
 from faceclock.ui.glass_theme import UITheme, enable_windows_acrylic, get_theme
+from faceclock.ui.widgets import StageCard
 
 
 class WeeklyBarChart(QWidget):
@@ -142,7 +143,8 @@ class InsightsView(QWidget):
     def _build_analytics_tab(self) -> QWidget:
         th = self._theme
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setObjectName("transPage")
+        page.setStyleSheet("QWidget#transPage { background: transparent; }")
         lay = QVBoxLayout(page)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(14)
@@ -161,10 +163,9 @@ class InsightsView(QWidget):
             ("Current Streak", f"{streak} day{'s' if streak != 1 else ''}"),
             ("Streak Freezes", f"{freezes} earned"),
         ):
-            card = QFrame()
-            card.setObjectName("sectionCard")
+            card = StageCard(th)
             c_lay = QVBoxLayout(card)
-            c_lay.setContentsMargins(14, 12, 14, 12)
+            c_lay.setContentsMargins(16, 14, 20, 18)
             t = QLabel(title)
             t.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {th.text_secondary}; border: none;")
             v = QLabel(val)
@@ -177,10 +178,9 @@ class InsightsView(QWidget):
             kpi_row.addWidget(card)
         lay.addLayout(kpi_row)
 
-        chart_card = QFrame()
-        chart_card.setObjectName("sectionCard")
+        chart_card = StageCard(th)
         ch_lay = QVBoxLayout(chart_card)
-        ch_lay.setContentsMargins(14, 12, 14, 12)
+        ch_lay.setContentsMargins(16, 14, 20, 18)
         ch_hdr = QLabel("Active Study Minutes (Last 7 Days)")
         ch_hdr.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {th.text_secondary}; border: none;")
         ch_lay.addWidget(ch_hdr)

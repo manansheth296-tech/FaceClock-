@@ -235,12 +235,14 @@ QFrame#segmentedBar {{
 }}
 QPushButton#segBtn {{
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     border-radius: {8 if t.is_brutal else 16}px;
     padding: 6px 20px;
+    min-height: 20px;
     color: {t.text_secondary};
     font-size: 13px;
     font-weight: {700 if t.is_brutal else 500};
+    outline: none;
 }}
 QPushButton#segBtn:hover {{
     color: {t.text_primary};
@@ -248,15 +250,17 @@ QPushButton#segBtn:hover {{
 QPushButton#segBtn[active="true"] {{
     background-color: {seg_active_bg};
     color: {seg_active_fg};
+    border: 1px solid {seg_active_bg};
+    border-radius: {8 if t.is_brutal else 16}px;
     font-weight: 700;
 }}
-QFrame#sectionCard {{
+QFrame#stageSurface, QFrame#sectionCard {{
     background-color: {t.card_top};
     border: {bw}px solid {t.card_border};
     border-radius: {cr}px;
 }}
 QFrame#glassWell {{
-    background-color: {t.well_bg};
+    background-color: {'#FFFFFF' if t.is_brutal else t.well_bg};
     border: {bw}px solid {t.well_border};
     border-radius: {10 if t.is_brutal else 12}px;
 }}
@@ -269,10 +273,12 @@ QPushButton {{
     background-color: {t.btn_bg};
     color: {t.text_primary};
     border: {bw}px solid {t.btn_border};
-    border-radius: {br}px;
-    padding: 8px 16px;
+    border-radius: {10 if t.is_brutal else 16}px;
+    padding: 7px 16px;
+    min-height: 18px;
     font-size: 12px;
     font-weight: {700 if t.is_brutal else 600};
+    outline: none;
 }}
 QPushButton:hover {{
     background-color: {t.btn_hover};
@@ -330,11 +336,20 @@ QComboBox::drop-down {{
 QComboBox QAbstractItemView {{
     background-color: #FFFFFF;
     color: {t.text_primary};
-    selection-background-color: {t.accent_dark};
-    selection-color: {t.accent_btn_text};
     border: {bw}px solid {t.card_border};
     border-radius: 8px;
     padding: 4px;
+    outline: none;
+}}
+QComboBox QAbstractItemView::item {{
+    background-color: #FFFFFF;
+    color: {t.text_primary};
+    padding: 6px 10px;
+    border-radius: 6px;
+}}
+QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:hover {{
+    background-color: {'#FFE17C' if t.is_brutal else '#0F172A'};
+    color: {'#000000' if t.is_brutal else '#FFFFFF'};
 }}
 QTabWidget::pane {{
     background: transparent;
@@ -343,8 +358,9 @@ QTabWidget::pane {{
 QTabBar::tab {{
     background-color: #FFFFFF;
     color: {t.text_secondary};
-    padding: 8px 18px;
-    border-radius: {br}px;
+    padding: 7px 18px;
+    min-height: 18px;
+    border-radius: {10 if t.is_brutal else 16}px;
     margin-right: 6px;
     font-size: 12px;
     font-weight: 600;
@@ -368,7 +384,7 @@ QScrollBar:vertical {{
     margin: 4px 0;
 }}
 QScrollBar::handle:vertical {{
-    background: {t.btn_border};
+    background: {'#475569' if t.is_brutal else '#CBD5E1'};
     border-radius: 3px;
     min-height: 28px;
 }}

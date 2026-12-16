@@ -34,7 +34,7 @@ from faceclock.config import (
     AppConfig,
 )
 from faceclock.ui.glass_theme import THEMES, enable_windows_acrylic, get_theme
-from faceclock.ui.widgets import ToggleSwitch
+from faceclock.ui.widgets import StageCard, ToggleSwitch
 
 
 class SettingsView(QWidget):
@@ -56,7 +56,7 @@ class SettingsView(QWidget):
         self._loading = True
         self._section_headers: list[QLabel] = []
         self._muted_labels: list[QLabel] = []
-        self._cards: list[QFrame] = []
+        self._cards: list[StageCard] = []
         self._toggles: list[ToggleSwitch] = []
 
         self._text_save_timer = QTimer(self)
@@ -106,13 +106,12 @@ class SettingsView(QWidget):
         self._toggles.append(sw)
         return sw
 
-    def _make_group_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+    def _make_group_card(self, title: str) -> tuple[StageCard, QVBoxLayout]:
         t = self._theme
-        card = QFrame()
-        card.setObjectName("sectionCard")
+        card = StageCard(t)
         self._cards.append(card)
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setContentsMargins(16, 14, 20, 18)
         lay.setSpacing(8)
         hdr = QLabel(title)
         hdr.setStyleSheet(
@@ -194,6 +193,8 @@ class SettingsView(QWidget):
             lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {t.text_secondary}; background: transparent;")
         for sw in self._toggles:
             sw.set_theme_colors(t.accent_light, t.is_dark, t.is_brutal)
+        for card in self._cards:
+            card.set_theme(t)
         self.calib_label.setStyleSheet(
             f"background-color: {t.btn_bg}; border: 1px solid {t.well_border}; border-radius: 3px;"
             "padding: 7px 10px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
@@ -208,7 +209,8 @@ class SettingsView(QWidget):
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
 
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setObjectName("transPage")
+        page.setStyleSheet("QWidget#transPage { background: transparent; }")
         root = QVBoxLayout(page)
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(10)
@@ -499,7 +501,8 @@ class SettingsView(QWidget):
     def _build_blocking_tab(self, config: AppConfig) -> QWidget:
         t = self._theme
         page = QWidget()
-        page.setStyleSheet("background: transparent;")
+        page.setObjectName("transPage")
+        page.setStyleSheet("QWidget#transPage { background: transparent; }")
         root = QVBoxLayout(page)
         root.setContentsMargins(14, 12, 14, 12)
         root.setSpacing(9)
