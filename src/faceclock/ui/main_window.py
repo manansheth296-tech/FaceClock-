@@ -192,29 +192,52 @@ class MainWindow(QMainWindow):
         lay.setSpacing(4)
 
         brand_row = QHBoxLayout()
-        brand_row.setSpacing(6)
-        self.brand_lbl = QLabel("FACECLOCK")
-        self.brand_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; letter-spacing: 1px; color: {t.text_primary};"
+        brand_row.setSpacing(8)
+        meipass = getattr(sys, "_MEIPASS", None)
+        logo_path = (
+            Path(meipass) / "assets" / "icon.png"
+            if meipass
+            else Path(__file__).resolve().parents[3] / "assets" / "icon.png"
         )
-        self.ver_badge = QLabel("V4.0")
+        if logo_path.exists():
+            logo_lbl = QLabel()
+            logo_lbl.setFixedSize(24, 24)
+            logo_lbl.setPixmap(
+                QPixmap(str(logo_path)).scaled(
+                    24,
+                    24,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+            brand_row.addWidget(logo_lbl)
+        self.brand_lbl = QLabel("FaceClock")
+        self.brand_lbl.setStyleSheet(
+            f"font-size: 16px; font-weight: 800; letter-spacing: 0.4px; color: {t.text_primary};"
+        )
+        self.ver_badge = QLabel("V4")
         self.ver_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
-            "padding: 1px 5px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 5px;"
+            "padding: 1px 6px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
             "font-size: 9px; font-weight: 700;"
         )
         brand_row.addWidget(self.brand_lbl)
         brand_row.addWidget(self.ver_badge)
         brand_row.addStretch()
         lay.addLayout(brand_row)
-        lay.addSpacing(10)
+        lay.addSpacing(14)
 
-        for idx, label in enumerate(
-            ("[1]  Studio", "[2]  Insights", "[3]  Preferences")
+        for idx, (label, tip) in enumerate(
+            (
+                ("Focus Studio", "Focus Studio (Ctrl+1)"),
+                ("Insights", "Weekly Insights & Streaks (Ctrl+2)"),
+                ("Preferences", "Settings & Profiles (Ctrl+3)"),
+            )
         ):
             btn = QPushButton(label)
             btn.setObjectName("navBtn")
+            btn.setToolTip(tip)
             btn.clicked.connect(lambda _=False, i=idx: self._set_active_page(i))
             self._nav_buttons.append(btn)
             lay.addWidget(btn)
@@ -256,32 +279,31 @@ class MainWindow(QMainWindow):
         # Top workspace bar
         top_bar = QHBoxLayout()
         top_bar.setSpacing(8)
-        self.studio_heading = QLabel("FOCUS STUDIO")
+        self.studio_heading = QLabel("Focus Studio")
         self.studio_heading.setStyleSheet(
-            f"font-size: 18px; font-weight: 800; letter-spacing: 0.6px; color: {t.text_primary};"
+            f"font-size: 20px; font-weight: 800; letter-spacing: 0.2px; color: {t.text_primary};"
         )
 
         self.subject_combo = QComboBox()
-        self.subject_combo.setMinimumWidth(120)
+        self.subject_combo.setMinimumWidth(130)
         for tag in self.controller.config.subject_tags:
             self.subject_combo.addItem(tag)
         self.subject_combo.setCurrentText(self.controller.config.active_subject)
         self.subject_combo.currentTextChanged.connect(self.controller.set_active_subject)
 
-        self.profile_badge = QLabel(f"PROFILE: {self.controller.config.active_profile.upper()}")
+        self.profile_badge = QLabel(f"Profile: {self.controller.config.active_profile}")
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 7px;"
+            "padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
 
         self.pomo_badge = QLabel("FOCUS 50:00")
         self.pomo_badge.setVisible(False)
         self.pomo_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
-            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            "font-size: 10px; font-weight: 700;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 7px;"
+            "padding: 5px 10px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            "font-size: 11px; font-weight: 700;"
         )
 
         top_bar.addWidget(self.studio_heading)
@@ -411,6 +433,7 @@ class MainWindow(QMainWindow):
 
         self.sessions_list = QListWidget()
         self.sessions_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.sessions_list.setSpacing(6)
         self.sessions_list.setMinimumHeight(110)
         hist_lay.addWidget(self.sessions_list, stretch=1)
         left_col.addWidget(hist_card, stretch=1)
@@ -438,14 +461,14 @@ class MainWindow(QMainWindow):
         prev_hdr.addWidget(self.preview_chk)
         prev_lay.addLayout(prev_hdr)
 
-        self.preview_label = QLabel("CAM 1  //  STANDBY\nPress Start Study to initialize optical sensor")
+        self.preview_label = QLabel("Camera Standby\nPress Start Study to initialize sensor")
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(320)
         self.preview_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.preview_label.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"color: {t.text_secondary}; font-size: 11px; font-weight: 600;"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 10px;"
+            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
+            f"color: {t.text_secondary}; font-size: 12px; font-weight: 600;"
         )
         prev_lay.addWidget(self.preview_label, stretch=1)
 
@@ -511,13 +534,12 @@ class MainWindow(QMainWindow):
             QPushButton {{
                 background-color: {t.accent_dark};
                 color: {t.accent_btn_text};
-                border: 1px solid {t.accent_dark};
-                border-radius: 3px;
+                border: none;
+                border-radius: 8px;
                 font-weight: 700;
             }}
             QPushButton:hover {{
                 background-color: {t.accent_hover_dark};
-                border-color: {t.accent_hover_dark};
             }}
             QPushButton:disabled {{
                 background-color: {disabled_bg};
@@ -528,21 +550,20 @@ class MainWindow(QMainWindow):
         )
         self.preview_chk.set_theme_colors(t.accent_light, t.is_dark)
         self.brand_lbl.setStyleSheet(
-            f"font-size: 16px; font-weight: 800; letter-spacing: 1px; color: {t.text_primary};"
+            f"font-size: 16px; font-weight: 800; letter-spacing: 0.4px; color: {t.text_primary};"
         )
         self.ver_badge.setStyleSheet(
             f"background-color: {t.accent_tint_bg}; color: {t.accent_light};"
-            f"border: 1px solid {t.accent_tint_border}; border-radius: 2px;"
-            "padding: 1px 5px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
+            f"border: 1px solid {t.accent_tint_border}; border-radius: 5px;"
+            "padding: 1px 6px; font-family: 'Cascadia Mono', 'Consolas', monospace;"
             "font-size: 9px; font-weight: 700;"
         )
         self.studio_heading.setStyleSheet(
-            f"font-size: 18px; font-weight: 800; letter-spacing: 0.6px; color: {t.text_primary};"
+            f"font-size: 20px; font-weight: 800; letter-spacing: 0.2px; color: {t.text_primary};"
         )
         self.profile_badge.setStyleSheet(
-            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 2px;"
-            "padding: 4px 8px; font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 700; color: {t.text_secondary};"
+            f"background-color: {t.well_bg}; border: 1px solid {t.well_border}; border-radius: 7px;"
+            "padding: 5px 10px; font-size: 11px; font-weight: 600; color: {t.text_secondary};"
         )
         self.prev_title.setStyleSheet(
             f"font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: {t.text_secondary};"

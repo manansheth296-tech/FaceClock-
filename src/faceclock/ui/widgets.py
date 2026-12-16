@@ -1,9 +1,11 @@
-"""Cockpit instrument widgets: asymmetric timer readout, AI pipeline strip, and rocker toggle."""
+"""Focus Studio custom QPainter widgets: ChronometerRing, CockpitClockWidget, PipelinePill, ToggleSwitch."""
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent
+from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -16,89 +18,163 @@ from PySide6.QtWidgets import (
 from faceclock.ui.glass_theme import UITheme
 
 
-class SegmentedMeter(QWidget):
-    """Crisp 24-segment hardware level meter for daily goal progress."""
+class ChronometerRing(QWidget):
+    """Smooth anti-aliased circular chronometer dial with tick marks and animated sweep."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
         self._progress = 0.0
+        self._display_progress = 0.0
         self._color = QColor(theme.accent_light)
-        self.setFixedHeight(10)
+        self._center_label = "0%"
+        self._anim = QPropertyAnimation(self, b"display_progress", self)
+        self._anim.setDuration(260)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.setFixedSize(116, 116)
+
+    def _get_display_progress(self) -> float:
+        return self._display_progress
+
+    def _set_display_progress(self, val: float) -> None:
+        self._display_progress = val
+        self.update()
+
+    display_progress = Property(float, _get_display_progress, _set_display_progress)
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
         self.update()
 
     def set_value(self, progress: float, color_hex: str) -> None:
-        self._progress = max(0.0, min(1.0, float(progress)))
+        target = max(0.0, min(1.0, float(progress)))
         self._color = QColor(color_hex)
-        self.update()
+        self._center_label = f"{int(round(target * 100))}%"
+        if abs(target - self._progress) > 0.002:
+            self._progress = target
+            self._anim.stop()
+            self._anim.setStartValue(self._display_progress)
+            self._anim.setEndValue(target)
+            self._anim.start()
+        else:
+            self._progress = target
+            self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
-        segments = 28
-        gap = 3
-        w = self.width()
-        seg_w = max(2.0, (w - gap * (segments - 1)) / segments)
-        filled = int(round(self._progress * segments))
-        off_color = QColor("#262B33") if self._theme.is_dark else QColor("#D0D5DD")
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        for i in range(segments):
-            x = i * (seg_w + gap)
-            painter.fillRect(
-                QRectF(x, 1.0, seg_w, self.height() - 2.0),
-                self._color if i < filled else off_color,
+        size = min(self.width(), self.height())
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        outer_r = size / 2.0 - 6.0
+        arc_r = outer_r - 9.0
+
+        # Subtle outer dial ticks (24 ticks)
+        tick_col = QColor("#2D333B") if self._theme.is_dark else QColor("#CBD5E1")
+        major_col = QColor("#444C56") if self._theme.is_dark else QColor("#94A3B8")
+        for i in range(24):
+            angle = math.radians(i * 15.0 - 90.0)
+            is_major = i % 6 == 0
+            r_in = outer_r - (4.5 if is_major else 2.5)
+            pen = QPen(major_col if is_major else tick_col, 1.6 if is_major else 1.0)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            painter.drawLine(
+                int(cx + math.cos(angle) * r_in),
+                int(cy + math.sin(angle) * r_in),
+                int(cx + math.cos(angle) * outer_r),
+                int(cy + math.sin(angle) * outer_r),
             )
+
+        # Background track arc
+        track_col = QColor("#21262D") if self._theme.is_dark else QColor("#E2E8F0")
+        track_pen = QPen(track_col, 7.0)
+        track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(track_pen)
+        arc_rect = QRectF(cx - arc_r, cy - arc_r, arc_r * 2.0, arc_r * 2.0)
+        painter.drawEllipse(arc_rect)
+
+        # Active sweep arc
+        if self._display_progress > 0.004:
+            sweep_pen = QPen(self._color, 7.0)
+            sweep_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(sweep_pen)
+            span = -int(round(self._display_progress * 360.0 * 16.0))
+            painter.drawArc(arc_rect, 90 * 16, span)
+
+        # Center percentage & "GOAL" caption
+        fg = QColor(self._theme.text_primary)
+        sub_fg = QColor(self._theme.text_secondary)
+        painter.setPen(fg)
+        painter.setFont(QFont("Cascadia Mono", 15, QFont.Weight.Bold))
+        painter.drawText(
+            QRectF(0, cy - 16, self.width(), 22),
+            Qt.AlignmentFlag.AlignCenter,
+            self._center_label,
+        )
+        painter.setPen(sub_fg)
+        painter.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        painter.drawText(
+            QRectF(0, cy + 7, self.width(), 14),
+            Qt.AlignmentFlag.AlignCenter,
+            "GOAL",
+        )
 
 
 class CockpitClockWidget(QWidget):
-    """Asymmetric left-aligned stopwatch readout + inline telemetry + segmented goal meter."""
+    """Hero chronometer readout: circular progress dial + large tabular clock + status badge."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._theme = theme
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 4, 0, 4)
-        lay.setSpacing(8)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 4, 0, 4)
+        root.setSpacing(18)
 
-        top_row = QHBoxLayout()
-        top_row.setSpacing(16)
+        self.meter = ChronometerRing(theme)
+        root.addWidget(self.meter)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 4, 0, 4)
+        right.setSpacing(4)
+
+        badge_row = QHBoxLayout()
+        badge_row.setSpacing(8)
+        self.state_code_lbl = QLabel("SESSION TIMER")
+        self.state_code_lbl.setStyleSheet(
+            f"color: {theme.text_secondary};"
+            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
+            "font-size: 10px; font-weight: 700; letter-spacing: 0.9px;"
+        )
+        badge_row.addWidget(self.state_code_lbl)
+        badge_row.addStretch()
+        right.addLayout(badge_row)
 
         self.time_lbl = QLabel("00:00:00")
         self.time_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 38px; font-weight: 700; color: {theme.text_primary};"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 42px; font-weight: 700; color: {theme.text_primary};"
         )
-        top_row.addWidget(self.time_lbl)
-        top_row.addStretch()
+        right.addWidget(self.time_lbl)
 
-        meta_col = QVBoxLayout()
-        meta_col.setSpacing(2)
-        self.state_code_lbl = QLabel("STBY")
-        self.state_code_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.state_code_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 13px; font-weight: 700; color: {theme.accent_light};"
+        self.sub_lbl = QLabel("General · 0% daily goal")
+        self.sub_lbl.setStyleSheet(
+            f"font-size: 12px; font-weight: 600; color: {theme.text_secondary};"
         )
-        self.sub_lbl = QLabel("General · 0% goal")
-        self.sub_lbl.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.sub_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};")
-        meta_col.addWidget(self.state_code_lbl)
-        meta_col.addWidget(self.sub_lbl)
-        top_row.addLayout(meta_col)
-        lay.addLayout(top_row)
+        right.addWidget(self.sub_lbl)
+        right.addStretch()
 
-        self.meter = SegmentedMeter(theme)
-        lay.addWidget(self.meter)
+        root.addLayout(right, stretch=1)
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
         self.time_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 38px; font-weight: 700; color: {theme.text_primary};"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 42px; font-weight: 700; color: {theme.text_primary};"
         )
-        self.sub_lbl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};")
+        self.sub_lbl.setStyleSheet(
+            f"font-size: 12px; font-weight: 600; color: {theme.text_secondary};"
+        )
         self.meter.set_theme(theme)
 
     def set_state_display(
@@ -107,61 +183,74 @@ class CockpitClockWidget(QWidget):
         sub_text: str,
         progress: float,
         accent_hex: str,
-        state_code: str = "STBY",
+        state_code: str = "STANDBY",
     ) -> None:
         self.time_lbl.setText(time_text)
         self.sub_lbl.setText(sub_text)
-        self.state_code_lbl.setText(state_code)
+        self.state_code_lbl.setText(f"SESSION · {state_code}")
         self.state_code_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 13px; font-weight: 700; color: {accent_hex};"
+            f"color: {accent_hex};"
+            "font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;"
+            "font-size: 10px; font-weight: 700; letter-spacing: 0.9px;"
         )
         self.meter.set_value(progress, accent_hex)
 
 
 class AIPipelineStrip(QFrame):
-    """Live 3-stage AI telemetry strip (01 CAPTURE -> 02 VISION -> 03 STATE)."""
+    """Clean single-line sensor pipeline pill."""
 
     def __init__(self, theme: UITheme, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("glassWell")
         self._theme = theme
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 7, 10, 7)
-        lay.setSpacing(12)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(10)
 
-        self.cap_lbl = QLabel("01 CAP: IDLE")
-        self.vis_lbl = QLabel("02 VIS: STANDBY")
-        self.state_lbl = QLabel("03 OUT: READY")
+        self.dot_lbl = QLabel("●")
+        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {theme.text_secondary};")
+        self.cap_lbl = QLabel("Source: IDLE")
+        self.vis_lbl = QLabel("Vision: STANDBY")
+        self.state_lbl = QLabel("Ready")
         for lbl in (self.cap_lbl, self.vis_lbl, self.state_lbl):
             lbl.setStyleSheet(
-                "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-                f"font-size: 10px; font-weight: 600; color: {theme.text_secondary};"
+                "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+                f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};"
             )
-            lay.addWidget(lbl)
+        lay.addWidget(self.dot_lbl)
+        lay.addWidget(self.cap_lbl)
+        lay.addWidget(self._sep(theme))
+        lay.addWidget(self.vis_lbl)
         lay.addStretch()
+        lay.addWidget(self.state_lbl)
+
+    def _sep(self, theme: UITheme) -> QLabel:
+        s = QLabel("·")
+        s.setStyleSheet(f"color: {theme.text_secondary}; font-weight: 700;")
+        return s
 
     def set_theme(self, theme: UITheme) -> None:
         self._theme = theme
         for lbl in (self.cap_lbl, self.vis_lbl, self.state_lbl):
             lbl.setStyleSheet(
-                "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-                f"font-size: 10px; font-weight: 600; color: {theme.text_secondary};"
+                "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+                f"font-size: 11px; font-weight: 600; color: {theme.text_secondary};"
             )
 
     def update_pipeline(self, capture_txt: str, vision_txt: str, out_txt: str, active: bool) -> None:
-        self.cap_lbl.setText(f"01 CAP: {capture_txt}")
-        self.vis_lbl.setText(f"02 VIS: {vision_txt}")
-        self.state_lbl.setText(f"03 OUT: {out_txt}")
+        self.cap_lbl.setText(f"CAM: {capture_txt}")
+        self.vis_lbl.setText(f"MODEL: {vision_txt}")
+        self.state_lbl.setText(out_txt)
         out_color = self._theme.accent_light if active else self._theme.text_secondary
+        self.dot_lbl.setStyleSheet(f"font-size: 10px; color: {out_color};")
         self.state_lbl.setStyleSheet(
-            "font-family: 'JetBrains Mono', 'Consolas', monospace;"
-            f"font-size: 10px; font-weight: 700; color: {out_color};"
+            "font-family: 'Cascadia Mono', 'Consolas', monospace;"
+            f"font-size: 11px; font-weight: 700; color: {out_color};"
         )
 
 
 class ToggleSwitch(QAbstractButton):
-    """Sharp 2px hardware rocker switch with 150ms functional slide."""
+    """Smooth pill toggle switch with 160ms OutCubic thumb transition."""
 
     def __init__(
         self,
@@ -177,7 +266,7 @@ class ToggleSwitch(QAbstractButton):
         self._is_dark = is_dark
         self._knob_pos = 0.0
         self._anim = QPropertyAnimation(self, b"knob_pos", self)
-        self._anim.setDuration(150)
+        self._anim.setDuration(160)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggled.connect(self._animate_toggle)
@@ -209,16 +298,17 @@ class ToggleSwitch(QAbstractButton):
 
     def sizeHint(self) -> QSize:
         fm = self.fontMetrics()
-        text_w = fm.horizontalAdvance(self.text()) + (10 if self.text() else 0)
+        text_w = fm.horizontalAdvance(self.text()) + (12 if self.text() else 0)
         return QSize(40 + text_w, 24)
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
-        track_w, track_h = 34.0, 18.0
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        track_w, track_h = 36.0, 20.0
         ty = (self.height() - track_h) / 2.0
         track_rect = QRectF(0.0, ty, track_w, track_h)
 
-        off_bg = QColor("#262B33") if self._is_dark else QColor("#CBD5E1")
+        off_bg = QColor("#2B313A") if self._is_dark else QColor("#CBD5E1")
         bg = QColor(
             int(off_bg.red() + (self._accent.red() - off_bg.red()) * self._knob_pos),
             int(off_bg.green() + (self._accent.green() - off_bg.green()) * self._knob_pos),
@@ -226,18 +316,18 @@ class ToggleSwitch(QAbstractButton):
         )
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(bg)
-        painter.drawRoundedRect(track_rect, 2.0, 2.0)
+        painter.drawRoundedRect(track_rect, 10.0, 10.0)
 
-        knob_w = 12.0
-        kx = 3.0 + self._knob_pos * (track_w - knob_w - 6.0)
+        knob_d = 14.0
+        kx = 3.0 + self._knob_pos * (track_w - knob_d - 6.0)
         ky = ty + 3.0
         painter.setBrush(QColor("#FFFFFF"))
-        painter.drawRoundedRect(QRectF(kx, ky, knob_w, 12.0), 1.0, 1.0)
+        painter.drawEllipse(QRectF(kx, ky, knob_d, knob_d))
 
         if self.text():
             fg = QColor("#F2F4F7") if self._is_dark else QColor("#111315")
             painter.setPen(fg)
-            font = QFont("Bahnschrift", 9, QFont.Weight.DemiBold)
+            font = QFont("Segoe UI", 9, QFont.Weight.Medium)
             painter.setFont(font)
             painter.drawText(
                 QRectF(track_w + 10.0, 0.0, self.width() - track_w - 10.0, self.height()),
@@ -247,7 +337,7 @@ class ToggleSwitch(QAbstractButton):
 
 
 class SectionCard(QFrame):
-    """Flat instrument panel container with 1px hairline border and 4px corners."""
+    """Elevated card container with subtle 1px border and 12px radius."""
 
     def __init__(
         self,
@@ -259,8 +349,8 @@ class SectionCard(QFrame):
         super().__init__(parent)
         self.setObjectName("sectionCard")
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(14, 12, 14, 12)
-        self.body.setSpacing(8)
+        self.body.setContentsMargins(16, 14, 16, 14)
+        self.body.setSpacing(10)
 
         hdr = QHBoxLayout()
         hdr.setSpacing(8)

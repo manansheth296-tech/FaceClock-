@@ -208,16 +208,17 @@ def enable_windows_acrylic(hwnd: int, is_dark: bool = True) -> None:
 
 
 def build_studio_qss(theme_name: str) -> str:
-    """Build the flat, sharp-edged Cockpit Instrument stylesheet."""
+    """Build the refined modern Focus Studio stylesheet."""
     t = get_theme(theme_name)
     disabled_fg = "#525A65" if t.is_dark else "#98A2B3"
-    disabled_bg = "#121418" if t.is_dark else "#ECEFF3"
-    disabled_bd = "#1E2229" if t.is_dark else "#D8DDE6"
+    disabled_bg = "#14171C" if t.is_dark else "#ECEFF3"
+    disabled_bd = "#1F242C" if t.is_dark else "#D8DDE6"
+    pressed_bg = "#1F242C" if t.is_dark else "#DCE1E8"
     return f"""
 QMainWindow, QDialog {{
     background-color: {t.win_bg};
     color: {t.text_primary};
-    font-family: 'Bahnschrift', 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
 }}
 QWidget#studioRoot {{
     background-color: {t.win_bg};
@@ -229,12 +230,12 @@ QFrame#navRail {{
 QFrame#stageSurface, QFrame#sectionCard {{
     background-color: {t.card_top};
     border: 1px solid {t.card_border};
-    border-radius: 4px;
+    border-radius: 12px;
 }}
 QFrame#glassWell {{
     background-color: {t.well_bg};
     border: 1px solid {t.well_border};
-    border-radius: 2px;
+    border-radius: 8px;
 }}
 QLabel {{
     color: {t.text_primary};
@@ -245,14 +246,17 @@ QPushButton {{
     background-color: {t.btn_bg};
     color: {t.text_primary};
     border: 1px solid {t.btn_border};
-    border-radius: 3px;
-    padding: 6px 12px;
+    border-radius: 8px;
+    padding: 7px 14px;
     font-size: 12px;
     font-weight: 600;
 }}
 QPushButton:hover {{
     background-color: {t.btn_hover};
-    border-color: {t.accent_border};
+    border-color: {t.accent_tint_border};
+}}
+QPushButton:pressed {{
+    background-color: {pressed_bg};
 }}
 QPushButton:disabled {{
     color: {disabled_fg};
@@ -260,13 +264,14 @@ QPushButton:disabled {{
     border-color: {disabled_bd};
 }}
 QPushButton#primaryBtn {{
-    background: {t.accent_dark};
+    background-color: {t.accent_dark};
     color: {t.accent_btn_text};
     border: none;
+    border-radius: 8px;
     font-weight: 700;
 }}
 QPushButton#primaryBtn:hover {{
-    background: {t.accent_hover_dark};
+    background-color: {t.accent_hover_dark};
 }}
 QPushButton#primaryBtn:disabled {{
     color: {disabled_fg};
@@ -276,11 +281,11 @@ QPushButton#primaryBtn:disabled {{
 QPushButton#navBtn {{
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 3px;
-    padding: 8px 10px;
+    border-radius: 8px;
+    padding: 9px 12px;
     text-align: left;
     color: {t.text_secondary};
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
 }}
 QPushButton#navBtn:hover {{
@@ -297,8 +302,8 @@ QPushButton#recoveryBtn {{
     background-color: {t.accent_tint_bg};
     color: {t.accent_light};
     border: 1px solid {t.accent_tint_border};
-    border-radius: 3px;
-    padding: 5px 10px;
+    border-radius: 7px;
+    padding: 5px 11px;
     font-size: 11px;
     font-weight: 700;
 }}
@@ -310,12 +315,16 @@ QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit {{
     background-color: {t.well_bg};
     color: {t.text_primary};
     border: 1px solid {t.card_border};
-    border-radius: 3px;
-    padding: 5px 8px;
+    border-radius: 8px;
+    padding: 6px 10px;
     font-size: 12px;
 }}
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTextEdit:focus {{
     border-color: {t.accent_light};
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 22px;
 }}
 QComboBox QAbstractItemView {{
     background-color: {t.card_top};
@@ -323,6 +332,8 @@ QComboBox QAbstractItemView {{
     selection-background-color: {t.accent_dark};
     selection-color: {t.accent_btn_text};
     border: 1px solid {t.card_border};
+    border-radius: 8px;
+    padding: 4px;
 }}
 QTabWidget::pane {{
     background: transparent;
@@ -331,60 +342,64 @@ QTabWidget::pane {{
 QTabBar::tab {{
     background-color: {t.btn_bg};
     color: {t.text_secondary};
-    padding: 7px 14px;
-    border-radius: 3px;
-    margin-right: 4px;
-    font-size: 11px;
-    font-weight: 700;
+    padding: 8px 16px;
+    border-radius: 8px;
+    margin-right: 6px;
+    font-size: 12px;
+    font-weight: 600;
     border: 1px solid {t.card_border};
 }}
 QTabBar::tab:selected {{
     background-color: {t.nav_active_bg};
     color: {t.accent_light};
     border: 1px solid {t.accent_tint_border};
+    font-weight: 700;
 }}
 QProgressBar {{
     background-color: {t.well_bg};
     border: 1px solid {t.well_border};
-    border-radius: 2px;
+    border-radius: 4px;
     height: 6px;
 }}
 QProgressBar::chunk {{
     background-color: {t.accent_light};
-    border-radius: 1px;
+    border-radius: 3px;
 }}
 QListWidget {{
-    background-color: {t.well_bg};
-    border: 1px solid {t.well_border};
-    border-radius: 3px;
+    background-color: transparent;
+    border: none;
     color: {t.text_primary};
     outline: none;
 }}
 QScrollBar:vertical {{
     background: transparent;
     width: 6px;
+    margin: 4px 0;
 }}
 QScrollBar::handle:vertical {{
     background: {t.btn_border};
-    border-radius: 2px;
-    min-height: 24px;
+    border-radius: 3px;
+    min-height: 28px;
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+    height: 0px;
 }}
 QSlider::groove:horizontal {{
     height: 4px;
     background: {t.well_border};
-    border-radius: 1px;
+    border-radius: 2px;
 }}
 QSlider::sub-page:horizontal {{
     background: {t.accent_light};
-    border-radius: 1px;
+    border-radius: 2px;
 }}
 QSlider::handle:horizontal {{
     background: {t.text_primary};
-    border: 1px solid {t.accent_light};
-    width: 10px;
-    height: 10px;
-    margin: -4px 0;
-    border-radius: 2px;
+    border: 2px solid {t.accent_light};
+    width: 12px;
+    height: 12px;
+    margin: -5px 0;
+    border-radius: 6px;
 }}
 """
 
