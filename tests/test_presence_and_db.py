@@ -419,3 +419,32 @@ def test_no_camera_prompt_guard_and_themed_dialogs(monkeypatch) -> None:
         assert dlg.windowTitle()
         dlg.close()
     app.processEvents()
+
+
+def test_controller_start_pause_checkpoint_stop_end_to_end(tmp_path: Path) -> None:
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from faceclock.core.controller import StudyController
+    from faceclock.core.state_machine import StudyState
+
+    QApplication.instance() or QApplication([])
+    ctrl = StudyController(
+        config_path=tmp_path / "cfg.json",
+        db_path=tmp_path / "sessions.db",
+    )
+    try:
+        ctrl.start_session()
+        assert ctrl.machine.state != StudyState.IDLE
+        ctrl.pause_manual()
+        assert ctrl.machine.state == StudyState.PAUSED_MANUAL
+        ctrl.resume_manual()
+        assert ctrl.machine.state != StudyState.PAUSED_MANUAL
+        cp = ctrl.record_time_stop("Audit CP")
+        assert cp is not None and cp.label == "Audit CP"
+        ctrl.stop_and_save()
+        assert ctrl.machine.state == StudyState.IDLE
+    finally:
+        ctrl.shutdown()

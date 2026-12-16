@@ -139,7 +139,9 @@ class PresenceWorker(QThread):
 
     def stop_worker(self) -> None:
         self._running = False
-        self.wait(450)
+        if not self.wait(3000):
+            self.terminate()
+            self.wait(500)
 
     def _open_camera(self, source: int | str) -> cv2.VideoCapture | None:
         if isinstance(source, str):
@@ -411,7 +413,9 @@ class AppBlockerWorker(QThread):
 
     def stop_worker(self) -> None:
         self._running = False
-        self.wait(450)
+        if not self.wait(3000):
+            self.terminate()
+            self.wait(500)
 
     def run(self) -> None:
         while self._running:
@@ -512,16 +516,13 @@ class StudyController(QObject):
             self._is_studying = False
             self._ai_status = "Starting camera..."
 
-        if self.config.app_blocking_enabled:
-            self._blocked_reason = check_active_window(
-                blocked_exe_names=self.config.blocked_exe_names,
-                blocked_window_keywords=self.config.blocked_window_keywords,
-                check_all_visible_windows=self.config.check_all_visible_windows,
-                allowed_window_keywords=self.config.allowed_window_keywords,
-                session_allowed_titles=(),
-            )
-        else:
-            self._blocked_reason = None
+        self._blocked_reason = find_blocked_reason(
+            blocked_processes=self.config.blocked_processes,
+            blocked_window_keywords=self.config.blocked_window_keywords,
+            check_all_visible_windows=self.config.check_all_visible_windows,
+            allowed_window_keywords=self.config.allowed_window_keywords,
+            session_allowed_titles=(),
+        )
 
         self._blocked_since = None
         self._nudge_sent_for_block = False
